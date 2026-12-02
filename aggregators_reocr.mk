@@ -55,7 +55,11 @@ REOCR_GT_AGREE_SHARE ?= 0.15
 REOCR_GT_SEED ?= 13
 REOCR_GT_DIR ?= data/gt
 REOCR_GT_LABEL ?= sample
-REOCR_GT_ANNOTATIONS ?= $(REOCR_GT_DIR)/$(REOCR_GT_LABEL)-annotations.csv
+REOCR_GT_ANNOTATIONS ?= $(wildcard $(REOCR_GT_DIR)/$(REOCR_GT_LABEL)-annotations*.csv)
+REOCR_GT_GUIDELINES ?= data/gt/GUIDELINES.md
+REOCR_GT_EMPTY_SHARE ?= 0.1
+REOCR_GT_APP_HOST ?= 127.0.0.1
+REOCR_GT_APP_PORT ?= 7860
 
 REOCR_SAMPLE_PAGES ?= 500
   $(call log.debug, REOCR_SAMPLE_PAGES)
@@ -190,6 +194,30 @@ gt-sample-lines:
 	  --csv $(REOCR_GT_DIR)/$(REOCR_GT_LABEL)-annotations.csv \
 	  --log-level $(LOGGING_LEVEL)
 
+# TARGET: gt-fetch-crops
+#: Download line crops (line and context images) for the sampled ground-truth lines.
+gt-fetch-crops:
+	$(MAKE_SILENCE_RECIPE) \
+	$(PYTHON) lib/gt_fetch_crops.py \
+	  --tasks $(REOCR_GT_DIR)/$(REOCR_GT_LABEL)-tasks.jsonl \
+	  --out-dir $(REOCR_GT_DIR)/$(REOCR_GT_LABEL)-crops \
+	  --sleep-after $(REOCR_SLEEP_AFTER) \
+	  --log-level $(LOGGING_LEVEL)
+
+# TARGET: gt-annotate
+#: Start the local Gradio annotation app for one annotator (ANNOTATOR=<name>).
+gt-annotate:
+	$(MAKE_SILENCE_RECIPE) \
+	if [ -z "$(ANNOTATOR)" ]; then echo "Set ANNOTATOR=<your name>"; exit 1; fi && \
+	$(PYTHON) lib/gt_annotate_app.py \
+	  --tasks $(REOCR_GT_DIR)/$(REOCR_GT_LABEL)-tasks.jsonl \
+	  --crops $(REOCR_GT_DIR)/$(REOCR_GT_LABEL)-crops \
+	  --annotator "$(ANNOTATOR)" \
+	  --guidelines $(REOCR_GT_GUIDELINES) \
+	  --empty-share $(REOCR_GT_EMPTY_SHARE) \
+	  --host $(REOCR_GT_APP_HOST) \
+	  --port $(REOCR_GT_APP_PORT)
+
 # TARGET: eval-reocr
 #: Compute CER/WER per OCR source on annotated ground-truth lines.
 eval-reocr:
@@ -205,7 +233,7 @@ eval-reocr:
 #: Conventional cookbook aggregation entry point for re-OCR outputs.
 aggregate: aggregate-reocr-stats
 
-.PHONY: aggregate aggregate-reocr-stats aggregate-reocr-stats-fontclass aggregate-reocr-stats-newspaper sample-reocr-lines gt-sample-lines eval-reocr
+.PHONY: aggregate aggregate-reocr-stats aggregate-reocr-stats-fontclass aggregate-reocr-stats-newspaper sample-reocr-lines gt-sample-lines gt-fetch-crops gt-annotate eval-reocr
 
 help-aggregation::
 	@echo "RE-OCR AGGREGATION:"
@@ -223,6 +251,8 @@ help-aggregation::
 	@echo "                     # Defaults: REOCR_SAMPLE_PAGES=500 REOCR_SAMPLE_LINES_PER_PAGE=4"
 	@echo "  make gt-sample-lines REOCR_GT_RUNS='tess=<run root> pero=<run root>' # Sample lines for ground truth, mostly where runs disagree"
 	@echo "                     # Writes $(REOCR_GT_DIR)/<REOCR_GT_LABEL>-tasks.jsonl and -annotations.csv; refuses to overwrite"
-	@echo "  make eval-reocr       # CER/WER per source on the annotated CSV (REOCR_GT_ANNOTATIONS)"
+	@echo "  make gt-fetch-crops   # Download line crops for the sampled lines (needs IIIF access)"
+	@echo "  make gt-annotate ANNOTATOR=<name> # Local Gradio annotation app, saves <label>-annotations-<name>.csv"
+	@echo "  make eval-reocr       # CER/WER per source on all <label>-annotations*.csv files"
 
 $(call log.debug, COOKBOOK END INCLUDE: cookbook/aggregators_reocr.mk)
