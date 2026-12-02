@@ -12,6 +12,7 @@ $(call log.debug, COOKBOOK BEGIN INCLUDE: cookbook/processing_consolidatedcanoni
 # - Canonical issues from s3://112-canonical-final/ (JSONL format)
 # - Canonical pages or audios from s3://112-canonical-final/ (JSONL format)
 # - Langident/OCRQA enrichments from s3://115-canonical-processed-final/
+# - Optional textqa-lm scores (TEXTQALM_ENRICHMENT_RUN_ID), e.g. for radio
 #
 # Processing:
 # - Issues: Renames lg → lg_original, adds consolidated_* fields
@@ -68,6 +69,40 @@ CONSOLIDATEDCANONICAL_FORCE_OVERWRITE_OPTION ?=
 # Internal flag to force WIP acquisition when force-overwrite is enabled.
 CONSOLIDATEDCANONICAL_WIP_FORCE_OPTION := $(if $(CONSOLIDATEDCANONICAL_FORCE_OVERWRITE_OPTION),--force,)
   $(call log.debug, CONSOLIDATEDCANONICAL_WIP_FORCE_OPTION)
+
+# USER-VARIABLE: TEXTQALM_ENRICHMENT_RUN_ID
+# Optional run id of an impresso-textqa-lm output (LM-based text quality, e.g. for
+# radio transcripts) to merge into the consolidated issues.
+#
+# Empty (default): textqa merging is disabled. When set, every issue file needs a
+# matching textqa file at $(S3_PATH_TEXTQALM_ENRICHMENT)/NEWSPAPER-YEAR.jsonl.bz2,
+# otherwise consolidation of that year fails.
+# Example: textqalm-bpb-croissantllm_v0-1-0
+TEXTQALM_ENRICHMENT_RUN_ID ?=
+  $(call log.debug, TEXTQALM_ENRICHMENT_RUN_ID)
+
+# USER-VARIABLE: S3_BUCKET_TEXTQALM_ENRICHMENT
+# Bucket of the textqa-lm output.
+S3_BUCKET_TEXTQALM_ENRICHMENT ?= 114-canonical-processed-staging
+  $(call log.debug, S3_BUCKET_TEXTQALM_ENRICHMENT)
+
+# USER-VARIABLE: CONSOLIDATEDCANONICAL_TEXTQA_TARGET_OPTION
+# Where the textqa score goes: ocrqa (overwrites consolidated_ocrqa) or textqa
+# (writes consolidated_textqa and consolidated_textqa_run_id).
+CONSOLIDATEDCANONICAL_TEXTQA_TARGET_OPTION ?= ocrqa
+  $(call log.debug, CONSOLIDATEDCANONICAL_TEXTQA_TARGET_OPTION)
+
+# VARIABLE: S3_PATH_TEXTQALM_ENRICHMENT
+# Same layout as the textqa-lm output: BUCKET/textqalm/RUN_ID/PROVIDER/NEWSPAPER
+S3_PATH_TEXTQALM_ENRICHMENT := s3://$(S3_BUCKET_TEXTQALM_ENRICHMENT)/textqalm/$(TEXTQALM_ENRICHMENT_RUN_ID)/$(CANONICAL_PATH_SEGMENT)
+  $(call log.debug, S3_PATH_TEXTQALM_ENRICHMENT)
+
+# VARIABLE: CONSOLIDATEDCANONICAL_TEXTQA_OPTIONS
+# Recursively expanded: $* is the NEWSPAPER-YEAR stem of the issue file rule.
+CONSOLIDATEDCANONICAL_TEXTQA_OPTIONS = $(if $(TEXTQALM_ENRICHMENT_RUN_ID),\
+  --textqa-input $(S3_PATH_TEXTQALM_ENRICHMENT)/$*.jsonl.bz2 \
+  --textqa-target $(CONSOLIDATEDCANONICAL_TEXTQA_TARGET_OPTION) \
+  --textqa-run-id $(TEXTQALM_ENRICHMENT_RUN_ID))
 
 # DOUBLE-COLON-TARGET: sync-output
 # Synchronizes consolidatedcanonical processing output data from S3 to local
@@ -185,6 +220,7 @@ mkdir -p $(@D) && \
     --enrichment-input $(S3_PATH_LANGIDENT)/$*.jsonl.bz2 \
     --output $@ \
     --langident-run-id $(LANGIDENT_ENRICHMENT_RUN_ID) \
+    $(CONSOLIDATEDCANONICAL_TEXTQA_OPTIONS) \
     $(CONSOLIDATEDCANONICAL_VALIDATE_OPTION) \
     --log-level $(LOGGING_LEVEL) \
     --log-file $@.log.gz ; \
