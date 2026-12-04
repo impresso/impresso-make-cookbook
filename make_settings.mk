@@ -35,6 +35,15 @@ export SHELLOPTS := errexit:pipefail
 export MAKEFLAGS += --warn-undefined-variables --no-builtin-rules --no-builtin-variables 
   $(call log.debug, MAKEFLAGS)
 
+# USER-VARIABLE: AWS_REQUEST_CHECKSUM_CALCULATION, AWS_RESPONSE_CHECKSUM_VALIDATION
+# boto3/botocore >= 1.36 send default request checksums that the SWITCH S3
+# endpoint rejects (MissingContentLength on uploads). Only compute and validate
+# checksums when an operation requires them.
+export AWS_REQUEST_CHECKSUM_CALCULATION ?= when_required
+  $(call log.debug, AWS_REQUEST_CHECKSUM_CALCULATION)
+export AWS_RESPONSE_CHECKSUM_VALIDATION ?= when_required
+  $(call log.debug, AWS_RESPONSE_CHECKSUM_VALIDATION)
+
 # USER-VARIABLE: VENV_PATH
 # Project-local virtual environment, as created by pipenv with
 # PIPENV_VENV_IN_PROJECT=enabled (see dotenv.sample).
