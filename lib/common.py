@@ -60,6 +60,26 @@ def get_timestamp() -> str:
     return timestamp.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _s3_config(**kwargs: Any) -> Config:
+    """Return a botocore Config with checksum defaults that SWITCH S3 accepts.
+
+    boto3/botocore >= 1.36 send default request checksums that the SWITCH S3
+    endpoint rejects (MissingContentLength on uploads). Compute and validate
+    checksums only when an operation requires them, unless the environment
+    variables AWS_REQUEST_CHECKSUM_CALCULATION or AWS_RESPONSE_CHECKSUM_VALIDATION
+    say otherwise.
+    """
+    return Config(
+        request_checksum_calculation=os.getenv(
+            "AWS_REQUEST_CHECKSUM_CALCULATION", "when_required"
+        ),
+        response_checksum_validation=os.getenv(
+            "AWS_RESPONSE_CHECKSUM_VALIDATION", "when_required"
+        ),
+        **kwargs,
+    )
+
+
 def get_s3_client(max_pool_connections: Optional[int] = None) -> Any:  # "boto3.client":
     """Returns a boto3.client object for interacting with S3.
 
@@ -77,9 +97,9 @@ def get_s3_client(max_pool_connections: Optional[int] = None) -> Any:  # "boto3.
     )
 
     client_config = (
-        Config(max_pool_connections=max_pool_connections)
+        _s3_config(max_pool_connections=max_pool_connections)
         if max_pool_connections
-        else None
+        else _s3_config()
     )
     return boto3.client(
         "s3",
@@ -750,4 +770,5 @@ def get_s3_resource(
         aws_secret_access_key=secret_key,
         aws_access_key_id=access_key,
         endpoint_url=host_url,
+        config=_s3_config(),
     )
