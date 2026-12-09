@@ -114,27 +114,39 @@ help-setup::
 
 
 # TARGET: setup-pip-requirements
-#: Updates pip package requirements.txt by pipenv
+#: Updates pip package requirements.txt from uv.lock (pyproject.toml) or pipenv
 #
-# We want requirements.txt to be more flexible for development.
-# Pipfile.lock will contain the exact versions that the production system used.
+# Projects with a pyproject.toml are managed by uv: uv.lock holds the exact
+# versions and requirements.txt is exported from it. Projects with a Pipfile
+# keep using pipenv; Pipfile.lock then holds the exact versions.
 setup-pip-requirements:
-	pipenv lock
-	pipenv requirements > requirements.txt
+	if [ -f pyproject.toml ]; then \
+		$(UV) lock && \
+		$(UV) export --no-hashes --no-dev --no-emit-project -o requirements.txt ; \
+	else \
+		pipenv lock && \
+		pipenv requirements > requirements.txt ; \
+	fi
 
 .PHONY: setup-pip-requirements
 
 help-setup::
-	@echo "  make setup-pip-requirements       # Update requirements.txt from pipenv lock data"
+	@echo "  make setup-pip-requirements       # Update requirements.txt from uv.lock or pipenv lock data"
 
 # TARGET: update-pip-requirements-file
-#: Lock dependencies and regenerate requirements.txt using the project root Pipfile
+#: Lock dependencies and regenerate requirements.txt in the project root
 #
-# Overrides the cookbook/setup.mk version to use the project root Pipfile so the
-# target works correctly regardless of the directory make is invoked from.
+# Uses uv when the project root has a pyproject.toml, otherwise the project root
+# Pipfile, so the target works correctly regardless of the directory make is
+# invoked from.
 update-pip-requirements-file:
-	PIPENV_PIPFILE="$(CURDIR)/Pipfile" pipenv lock
-	PIPENV_PIPFILE="$(CURDIR)/Pipfile" pipenv requirements > "$(CURDIR)/requirements.txt"
+	if [ -f "$(CURDIR)/pyproject.toml" ]; then \
+		$(UV) lock --project "$(CURDIR)" && \
+		$(UV) export --project "$(CURDIR)" --no-hashes --no-dev --no-emit-project -o "$(CURDIR)/requirements.txt" ; \
+	else \
+		PIPENV_PIPFILE="$(CURDIR)/Pipfile" pipenv lock && \
+		PIPENV_PIPFILE="$(CURDIR)/Pipfile" pipenv requirements > "$(CURDIR)/requirements.txt" ; \
+	fi
 
 .PHONY: update-pip-requirements-file
 
@@ -145,7 +157,8 @@ help-setup::
 ###
 # UV SUPPORT
 # Optional fast alternative to pip for creating and filling the venv.
-# Pipfile stays the source of truth; uv installs from requirements.txt.
+# uv installs from requirements.txt, which is exported from uv.lock in projects
+# with a pyproject.toml, or from Pipfile.lock in pipenv projects.
 #------------------------------------------------------------------------------
 
 # USER-VARIABLE: UV
