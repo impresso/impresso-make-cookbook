@@ -71,6 +71,22 @@ from dotenv import load_dotenv
 import jq
 from impresso_cookbook import get_s3_client, yield_s3_objects
 from smart_open import open as smart_open
+from smart_open.compression import register_compressor
+
+try:
+    import zstandard as zstd
+
+    def _handle_zstd(file_obj: Any, mode: str) -> Any:
+        if "w" in mode or "a" in mode:
+            return zstd.ZstdCompressor().stream_writer(file_obj, closefd=True)
+        return zstd.ZstdDecompressor().stream_reader(file_obj, closefd=True)
+
+    register_compressor(".zstd", _handle_zstd)
+    register_compressor(".zst", _handle_zstd)
+except ImportError:
+    pass
+
+SUPPORTED_INPUT_EXTENSIONS = ("jsonl.bz2", "jsonl.zstd", "jsonl.zst")
 
 load_dotenv()
 
@@ -92,7 +108,9 @@ def list_s3_files_with_prefix(bucket: str, prefix: str) -> Sequence[str]:
         Sequence[str]: List of file keys.
     """
     files = [
-        file for file in yield_s3_objects(bucket, prefix) if file.endswith("jsonl.bz2")
+        file
+        for file in yield_s3_objects(bucket, prefix)
+        if file.endswith(SUPPORTED_INPUT_EXTENSIONS)
     ]
     logging.warning("Found %d files with prefix %s", len(files), prefix)
     return files
@@ -225,7 +243,7 @@ def verify_s3_files(
         delete_corrupted (bool): If True, delete corrupted files from S3.
     """
     if file_extensions is None:
-        file_extensions = ["jsonl.bz2"]
+        file_extensions = list(SUPPORTED_INPUT_EXTENSIONS)
 
     s3 = get_s3_client()
     transport_params = {"client": s3}
@@ -451,7 +469,10 @@ def process_s3_files(
 
         with output_handle as tmpfile:
             for file_key in yield_s3_objects(bucket, prefix):
-                if not file_key.endswith("jsonl.bz2"):
+                if not file_key.endswith(SUPPORTED_INPUT_EXTENSIONS):
+                    continue
+                if output_path and f"s3://{bucket}/{file_key}" == output_path:
+                    logging.info("Skipping existing output file: %s", file_key)
                     continue
                 logging.info("Processing file: %s", file_key)
                 source_metadata = (

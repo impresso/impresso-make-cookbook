@@ -60,27 +60,24 @@ def get_timestamp() -> str:
     return timestamp.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def s3_client_config(max_pool_connections: Optional[int] = None) -> Optional[Config]:
-    """Return a botocore Config that keeps S3 uploads compatible with Switch.
+def _s3_config(**kwargs: Any) -> Config:
+    """Return a botocore Config with checksum defaults that SWITCH S3 accepts.
 
-    boto3/botocore >=1.36 add CRC checksums to PutObject/UploadPart by default
-    ("flexible checksums"). The OpenStack Swift S3 endpoint at
-    os.zhdk.cloud.switch.ch rejects or mishandles those requests. Restricting
-    checksums to operations that require them restores the pre-1.36 behaviour.
-    Older botocore versions do not know these options and need no change.
-
-    Args:
-        max_pool_connections (Optional[int]): Maximum number of connections in the pool.
+    boto3/botocore >= 1.36 send default request checksums that the SWITCH S3
+    endpoint rejects (MissingContentLength on uploads). Compute and validate
+    checksums only when an operation requires them, unless the environment
+    variables AWS_REQUEST_CHECKSUM_CALCULATION or AWS_RESPONSE_CHECKSUM_VALIDATION
+    say otherwise.
     """
-    pool = {"max_pool_connections": max_pool_connections} if max_pool_connections else {}
-    try:
-        return Config(
-            request_checksum_calculation="when_required",
-            response_checksum_validation="when_required",
-            **pool,
-        )
-    except TypeError:
-        return Config(**pool) if pool else None
+    return Config(
+        request_checksum_calculation=os.getenv(
+            "AWS_REQUEST_CHECKSUM_CALCULATION", "when_required"
+        ),
+        response_checksum_validation=os.getenv(
+            "AWS_RESPONSE_CHECKSUM_VALIDATION", "when_required"
+        ),
+        **kwargs,
+    )
 
 
 def get_s3_client(max_pool_connections: Optional[int] = None) -> Any:  # "boto3.client":
@@ -99,10 +96,15 @@ def get_s3_client(max_pool_connections: Optional[int] = None) -> Any:  # "boto3.
         aws_secret_access_key=os.getenv("SE_SECRET_KEY"),
     )
 
+    client_config = (
+        _s3_config(max_pool_connections=max_pool_connections)
+        if max_pool_connections
+        else _s3_config()
+    )
     return boto3.client(
         "s3",
         endpoint_url=os.getenv("SE_HOST_URL", "https://os.zhdk.cloud.switch.ch/"),
-        config=s3_client_config(max_pool_connections),
+        config=client_config,
     )
 
 
@@ -768,5 +770,5 @@ def get_s3_resource(
         aws_secret_access_key=secret_key,
         aws_access_key_id=access_key,
         endpoint_url=host_url,
-        config=s3_client_config(),
+        config=_s3_config(),
     )
