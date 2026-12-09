@@ -72,13 +72,21 @@ sync-mediaagencies-stage2: $(LOCAL_MEDIAAGENCIES_STAGE2_SYNC_STAMP_FILE)
 
 clean-sync:: clean-sync-mediaagencies-stages
 
-# TARGET: clean-sync-mediaagencies-stages
-#: Remove local synchronization stamp files for the stage-1 and stage-2 buffers
-clean-sync-mediaagencies-stages:
+# TARGET: clean-sync-mediaagencies-stage1
+#: Remove local synchronization stamp files for the stage-1 buffer
+clean-sync-mediaagencies-stage1:
 	rm -vrf $(call newspaper_sync_clean_files,$(LOCAL_PATH_MEDIAAGENCIES_STAGE1)) $(if $(strip $(NEWSPAPER_YEARS)),,$(LOCAL_PATH_MEDIAAGENCIES_STAGE1)) || true
+
+# TARGET: clean-sync-mediaagencies-stage2
+#: Remove local synchronization stamp files for the stage-2 buffer
+clean-sync-mediaagencies-stage2:
 	rm -vrf $(call newspaper_sync_clean_files,$(LOCAL_PATH_MEDIAAGENCIES_STAGE2)) $(if $(strip $(NEWSPAPER_YEARS)),,$(LOCAL_PATH_MEDIAAGENCIES_STAGE2)) || true
 
-.PHONY: clean-sync-mediaagencies-stages
+# TARGET: clean-sync-mediaagencies-stages
+#: Remove local synchronization stamp files for the stage-1 and stage-2 buffers
+clean-sync-mediaagencies-stages: clean-sync-mediaagencies-stage1 clean-sync-mediaagencies-stage2
+
+.PHONY: clean-sync-mediaagencies-stage1 clean-sync-mediaagencies-stage2 clean-sync-mediaagencies-stages
 
 
 $(call log.debug, COOKBOOK END INCLUDE: cookbook/sync_mediaagencies.mk)

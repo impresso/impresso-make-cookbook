@@ -46,9 +46,11 @@ setup-python:
 # Nothing is installed into the system Python (externally managed on recent
 # Debian/Ubuntu); create a venv with plain python3 instead.
 setup-pip:
-	@if $(PYTHON) -m pip --version > /dev/null 2>&1; then \
+	@py=$$(command -v $(PYTHON) 2>/dev/null || echo $(PYTHON)) ; \
+	cfg="$$(dirname "$$py")/../pyvenv.cfg" ; \
+	if $(PYTHON) -m pip --version > /dev/null 2>&1; then \
 		$(PYTHON) -m pip --version ; \
-	elif [ -f "$$(dirname $(PYTHON))/../pyvenv.cfg" ] && grep -q '^uv' "$$(dirname $(PYTHON))/../pyvenv.cfg"; then \
+	elif [ -f "$$cfg" ] && grep -q '^uv' "$$cfg"; then \
 		echo "$(PYTHON) is a uv-managed venv without pip (use uv pip install)." ; \
 	else \
 		echo "ERROR: pip is not available for $(PYTHON). Create the project venv:" >&2 ; \

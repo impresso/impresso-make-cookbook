@@ -30,15 +30,10 @@ help-processing::
 	@echo "  HF_MODEL_REVISION_MEDIAAGENCIES=$(HF_MODEL_REVISION_MEDIAAGENCIES)"
 
 help-processing:: ; @echo "  BATCH_SIZE_MEDIAAGENCIES=$(BATCH_SIZE_MEDIAAGENCIES_HELP)"
-help-processing:: ; @echo "  OUTER_BATCH_SIZE_MEDIAAGENCIES=$(OUTER_BATCH_SIZE_MEDIAAGENCIES_HELP)"
-help-processing:: ; @echo "  OUTER_BATCH_MAX_CHARS_MEDIAAGENCIES=$(OUTER_BATCH_MAX_CHARS_MEDIAAGENCIES_HELP)"
 help-processing:: ; @echo "  DTYPE_MEDIAAGENCIES=$(DTYPE_MEDIAAGENCIES_HELP)"
 help-processing:: ; @echo "  DEVICE_MEDIAAGENCIES=$(DEVICE_MEDIAAGENCIES_HELP)"
 help-processing:: ; @echo "  FILTER_ANACHRONISTIC_MEDIAAGENCIES=$(FILTER_ANACHRONISTIC_MEDIAAGENCIES_HELP)"
-help-processing:: ; @echo "  DIAGNOSTICS_MEDIAAGENCIES=$(DIAGNOSTICS_MEDIAAGENCIES_HELP)"
 help-processing:: ; @echo "  MIN_YEAR_MEDIAAGENCIES=$(MIN_YEAR_MEDIAAGENCIES_HELP)"
-help-processing:: ; @echo "  SAMPLE_MEDIAAGENCIES=$(SAMPLE_MEDIAAGENCIES_HELP)"
-help-processing:: ; @echo "  SAMPLE_SEED_MEDIAAGENCIES=$(SAMPLE_SEED_MEDIAAGENCIES_HELP)"
 
 
 ###
@@ -90,21 +85,21 @@ endif
 ifeq ($(MEDIAAGENCIES_STAGE),prepare)
 sync-input :: sync-rebuilt
 sync-output :: sync-mediaagencies-stage1 sync-mediaagencies
-clean-sync-output :: clean-sync-mediaagencies-stages clean-sync-mediaagencies
+clean-sync-output :: clean-sync-mediaagencies-stage1 clean-sync-mediaagencies
 S3_DELETE_NEWSPAPER_PREFIX ?= $(S3_PATH_MEDIAAGENCIES_STAGE1)
 endif
 ifeq ($(MEDIAAGENCIES_STAGE),forward)
 sync-input :: sync-mediaagencies-stage1
 sync-output :: sync-mediaagencies-stage2
-clean-sync-input :: clean-sync-mediaagencies-stages
-clean-sync-output :: clean-sync-mediaagencies-stages
+clean-sync-input :: clean-sync-mediaagencies-stage1
+clean-sync-output :: clean-sync-mediaagencies-stage2
 S3_DELETE_NEWSPAPER_PREFIX ?= $(S3_PATH_MEDIAAGENCIES_STAGE2)
 endif
 ifeq ($(MEDIAAGENCIES_STAGE),decode)
 # Rebuilt stamps select the early years that get empty results.
 sync-input :: sync-mediaagencies-stage2 sync-rebuilt
 sync-output :: sync-mediaagencies
-clean-sync-input :: clean-sync-mediaagencies-stages
+clean-sync-input :: clean-sync-mediaagencies-stage2
 clean-sync-output :: clean-sync-mediaagencies
 S3_DELETE_NEWSPAPER_PREFIX ?= $(S3_PATH_MEDIAAGENCIES)
 endif
