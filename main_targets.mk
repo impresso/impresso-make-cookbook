@@ -247,7 +247,7 @@ check-parallel:
 collection: check-parallel newspaper-list-target | $(BUILD_DIR)
 	@printf '%s\n' 'INFO: Collection worker target: $(COLLECTION_TARGET). List: $(NEWSPAPERS_TO_PROCESS_FILE).'
 	# tail -f $(BUILD_DIR)/collection.joblog to monitor per newspaper progress summary
-	@mkdir -p $(COLLECTION_TMPDIR)
+	+@mkdir -p $(COLLECTION_TMPDIR)
 	$(if $(COLLECTION_LOG),@mkdir -p $(dir $(COLLECTION_LOG)) && ln -sfn $(notdir $(COLLECTION_LOG)) $(dir $(COLLECTION_LOG))collection-latest.log && printf '%s\n' 'INFO: Logging collection output to $(COLLECTION_LOG)')
 	+{ tr -s '[:space:]' '\n'  < $(NEWSPAPERS_TO_PROCESS_FILE) | \
 	parallel  --tag -v \

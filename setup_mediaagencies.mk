@@ -20,6 +20,11 @@ MEDIAAGENCIES_WARM_CACHE ?= 1
 MEDIAAGENCIES_SETUP_TEST_TEXT ?= Reuters reported the news from Luxembourg.
   $(call log.debug, MEDIAAGENCIES_SETUP_TEST_TEXT)
 
+# USER-VARIABLE: MEDIAAGENCIES_SETUP_TEST_EXPECTED
+# Substring expected in the smoke-test output JSONL (set empty to check only non-empty output).
+MEDIAAGENCIES_SETUP_TEST_EXPECTED ?= org.ent.pressagency.reuters
+  $(call log.debug, MEDIAAGENCIES_SETUP_TEST_EXPECTED)
+
 DTYPE_MEDIAAGENCIES_HELP := $(if $(filter undefined,$(origin DTYPE_MEDIAAGENCIES)),not configured,$(DTYPE_MEDIAAGENCIES))
 
 help-setup::
@@ -35,7 +40,9 @@ help-setup::
 setup-mediaagencies:
 ifeq ($(MEDIAAGENCIES_WARM_CACHE),1)
 	mkdir -p $(BUILD_DIR)/setup-smoke-mediaagencies
-	printf '{"id":"setup-smoke","ft":"%s","d":"1950-01-01"}\n' "$(MEDIAAGENCIES_SETUP_TEST_TEXT)" > $(BUILD_DIR)/setup-smoke-mediaagencies/in.jsonl
+	MEDIAAGENCIES_SETUP_TEST_TEXT='$(subst ','"'"',$(MEDIAAGENCIES_SETUP_TEST_TEXT))' \
+	  $(PYTHON) -c 'import json, os; print(json.dumps({"id": "setup-smoke", "ft": os.environ["MEDIAAGENCIES_SETUP_TEST_TEXT"], "d": "1950-01-01"}))' \
+	  > $(BUILD_DIR)/setup-smoke-mediaagencies/in.jsonl
 	# On a machine without a visible GPU (e.g. the CPU prepare/decode host) the
 	# smoke test runs on CPU in fp32 instead of the configured GPU settings.
 	if $(PYTHON) -c 'import sys, torch; sys.exit(0 if torch.cuda.is_available() else 1)'; then \
@@ -55,7 +62,7 @@ ifeq ($(MEDIAAGENCIES_WARM_CACHE),1)
 	  --precision "$$precision" \
 	  --device "$$device" \
 	  --no-filter-anachronistic
-	grep -q '"org.ent.pressagency.reuters"' $(BUILD_DIR)/setup-smoke-mediaagencies/out.jsonl
+	$(if $(strip $(MEDIAAGENCIES_SETUP_TEST_EXPECTED)),grep -q '"$(MEDIAAGENCIES_SETUP_TEST_EXPECTED)"' $(BUILD_DIR)/setup-smoke-mediaagencies/out.jsonl,test -s $(BUILD_DIR)/setup-smoke-mediaagencies/out.jsonl)
 	@echo "mediaagencies setup smoke test ok"
 else
 	@echo "Skipping media-agency Hugging Face cache warmup (set MEDIAAGENCIES_WARM_CACHE=1 to enable)."
