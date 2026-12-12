@@ -496,7 +496,7 @@ The cookbook supports optional **WIP file management** to prevent concurrent pro
 
 - **WIP Files**: Temporary marker files (`.wip`) created on S3 when processing begins
 - **Concurrent Processing Prevention**: Before starting work, the system checks for existing WIP files to avoid duplicate processing
-- **Stale Lock Cleanup**: WIP files older than a recipe-specific configurable age are automatically removed, preventing orphaned locks from crashed processes
+- Processing workers renew locks every third of the configured timeout, capped at ten minutes. Only expired processing locks can be replaced automatically.
 - **Process Visibility**: WIP files contain metadata about the processing machine (hostname, IP address, username, PID, start time)
 - **Automatic Cleanup**: WIP files are automatically removed after successful completion
 
@@ -552,61 +552,46 @@ In this pattern:
 - **Clean output separation**: Skipping leaves local files untouched. If processing or uploading fails, partial primary targets are removed while diagnostic logs are preserved.
 - **Lock release precedence**: Release is attempted after normal processing/upload completion or handled failure. Any processing or upload failure code is preserved over release status; a release failure after successful upload fails the recipe. Interruption can prevent release.
 
-** More WIP Explanations **
+**Rolling out ownership checks**
 
+Drain old workers and update the cookbook submodule and Python package together
+on every host. Old recipes and independent cleanup scripts can still delete
+locks unconditionally. Use the pinned boto3 and botocore versions. Before
+running overlapping workers, verify the endpoint from the consuming repository
+with its local configuration and a writable test prefix. This command creates
+and removes one uniquely named temporary object.
+
+```sh
+.venv/bin/python -m impresso_cookbook.manage_s3_wip probe --s3-prefix "$S3_TEST_PREFIX"
 ```
-# === Work-In-Progress (WIP) File Management ===
-#
-# This processing pipeline implements WIP file management to prevent concurrent
-# processing of the same data across distributed machines. The system uses marker
-# files (.wip) on S3 to coordinate work and ensure only one process works on a
-# given dataset at a time.
-#
-# Exit Code Convention:
-#   0 - Success or skip (file exists, or WIP created successfully)
-#   1 - Error condition (processing failed)
-#   2 - WIP exists, skip processing (used to signal concurrent work in progress)
-#
-# Makefile Pattern for WIP Handling:
-#   $(PYTHON) -m impresso_cookbook.local_to_s3 \
-#       --s3-file-exists $(call LocalToS3,$@) \
-#       --create-wip --wip-max-age $(LANGIDENT_WIP_MAX_AGE) \
-#       --log-level $(LANGIDENT_LOGGING_LEVEL) \
-#       $@ $(call LocalToS3,$@) \
-#   || { test $$? -eq 2 && exit 0; exit 1; } \
-#   && ,
-#
-# The pattern above:
-#   - Checks if output file already exists on S3 (skip if present)
-#   - --create-wip automatically enables WIP checking (no need for separate --wip flag)
-#   - Checks if a WIP file exists (exit 2 if fresh WIP found)
-#   - Creates a new WIP file if none exists or if stale
-#   - The || { test $$? -eq 2 && exit 0; exit 1; } converts exit code 2 to 0
-#     for Make, allowing the target to be skipped without error
-#   - The && , ensures the command sequence continues only on success
-#
-# WIP File Contents (JSON on S3):
-#   - hostname: Machine running the process
-#   - ip_address: IP address of the machine
-#   - username: User running the process
-#   - pid: Process ID
-#   - start_time: ISO timestamp when processing started
-#   - files: List of files being processed
-#
-# Configuration Variables:
-#   LANGIDENT_WIP_ENABLED: Set to 1 to enable WIP management (default: 1)
-#   LANGIDENT_WIP_MAX_AGE: Max age in hours for WIP files (default: 3)
-#
-# Stale WIP Handling:
-#   If a WIP file is older than LANGIDENT_WIP_MAX_AGE, it's considered stale
-#   and will be removed automatically, allowing processing to proceed. This
-#   handles cases where processes crash or machines fail.
-#
-# WIP Removal:
-#   The final ensemble stage uses --remove-wip to clean up the WIP file after
-#   successful completion of all processing stages.
-#
-###############################################################################
+
+Stop rollout if the endpoint rejects or ignores the conditions. The protocol
+requires atomic conditional creation, replacement and deletion. Avoid mixing
+WIP-disabled writers with locked jobs on the same targets.
+
+For custom recipes, capture the output of `manage_s3_wip acquire --watch-pid "$$"`
+in the recipe shell and export it as `IMPRESSO_WIP_ID`. See `processing_topics.mk`
+for Make escaping. Exit 2 means output exists, 3 means another worker holds
+the lock. Pass the protected target first to `local_to_s3`. Release in the
+same shell on success and handled failure. This replaces the old
+`--create-wip` and `--remove-wip` uploader flags.
+
+Each refresh changes the marker ETag. A takeover must match the observed
+ETag, and upload requires the current owner to switch the marker from
+`processing` to `publishing`. Even forced uploads require ownership.
+The publication phase covers the entire batch including logs and metadata.
+A missed heartbeat can cause duplicate computation, but a replaced worker
+cannot enter publication. Readiness checks never remove a marker.
+
+If a worker crashes while publishing, inspect the output, logs and metadata,
+and confirm that the worker and uploader have stopped. The age reported by
+a completeness audit alone does not establish that a lock can be removed.
+After reconciliation, release the observed lock using its ID from the WIP
+JSON or acquisition log. Legacy markers without an ID require manual review
+with all writers stopped.
+
+```sh
+.venv/bin/python -m impresso_cookbook.manage_s3_wip release --s3-target "$S3_TARGET" --lock-id "$LOCK_ID"
 ```
 
 **Configuration:**

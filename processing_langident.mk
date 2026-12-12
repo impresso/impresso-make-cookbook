@@ -351,7 +351,7 @@ LANGIDENT_IMAGE_CAPTIONS_OPTION ?=
 # USER-VARIABLE: LANGIDENT_WIP_MAX_AGE
 # Maximum age in hours for WIP files before considering them stale.
 #
-# If a WIP file is older than this value, it will be removed and processing can proceed.
+# Processing locks can be replaced after missed renewals. Publishing locks require review.
 # Can be fractional (e.g., 0.1 for 6 minutes, useful for testing).
 # Default: 1 hour
 LANGIDENT_WIP_MAX_AGE ?= 1
@@ -695,13 +695,14 @@ ifeq ($(USE_CANONICAL),1)
 $(LOCAL_PATH_LANGIDENT_STAGE1)/%.jsonl.bz2: $(LOCAL_PATH_CANONICAL_PAGES)/%.stamp
 	$(MAKE_SILENCE_RECIPE) \
 	mkdir -p $(@D) && \
-	$(PYTHON) -m impresso_cookbook.manage_s3_wip acquire \
+	export IMPRESSO_WIP_ID && \
+	IMPRESSO_WIP_ID=$$($(PYTHON) -m impresso_cookbook.manage_s3_wip acquire --watch-pid $$$$ \
 		--s3-target $(call LocalToS3,$@) \
 		--wip-max-age $(LANGIDENT_WIP_MAX_AGE) \
 		--log-level $(LANGIDENT_LOGGING_LEVEL) \
 		--local-target $@ \
 		--files $@ $@.log.gz \
-		$(LANGIDENT_WIP_FORCE_STAGE1) \
+		$(LANGIDENT_WIP_FORCE_STAGE1)) \
 	|| { status=$$?; case $$status in 2|3) exit 0 ;; *) exit $$status ;; esac; } \
 	&& \
 	$(PYTHON) lib/impresso_langident_systems.py \
@@ -743,13 +744,14 @@ $(LOCAL_PATH_LANGIDENT_STAGE1)/%.jsonl.bz2: $(LOCAL_PATH_CANONICAL_PAGES)/%.stam
 $(LOCAL_PATH_LANGIDENT_STAGE1)/%.jsonl.bz2: $(LOCAL_PATH_CANONICAL_AUDIOS)/%.stamp
 	$(MAKE_SILENCE_RECIPE) \
 	mkdir -p $(@D) && \
-	$(PYTHON) -m impresso_cookbook.manage_s3_wip acquire \
+	export IMPRESSO_WIP_ID && \
+	IMPRESSO_WIP_ID=$$($(PYTHON) -m impresso_cookbook.manage_s3_wip acquire --watch-pid $$$$ \
 		--s3-target $(call LocalToS3,$@) \
 		--wip-max-age $(LANGIDENT_WIP_MAX_AGE) \
 		--log-level $(LANGIDENT_LOGGING_LEVEL) \
 		--local-target $@ \
 		--files $@ $@.log.gz \
-		$(LANGIDENT_WIP_FORCE_STAGE1) \
+		$(LANGIDENT_WIP_FORCE_STAGE1)) \
 	|| { status=$$?; case $$status in 2|3) exit 0 ;; *) exit $$status ;; esac; } \
 	&& \
 	$(PYTHON) lib/impresso_langident_systems.py \
@@ -795,13 +797,14 @@ else
 $(LOCAL_PATH_LANGIDENT_STAGE1)/%.jsonl.bz2: $(LOCAL_PATH_REBUILT)/%.jsonl.bz2
 	$(MAKE_SILENCE_RECIPE) \
 	mkdir -p $(@D) && \
-	$(PYTHON) -m impresso_cookbook.manage_s3_wip acquire \
+	export IMPRESSO_WIP_ID && \
+	IMPRESSO_WIP_ID=$$($(PYTHON) -m impresso_cookbook.manage_s3_wip acquire --watch-pid $$$$ \
 		--s3-target $(call LocalToS3,$@) \
 		--wip-max-age $(LANGIDENT_WIP_MAX_AGE) \
 		--log-level $(LANGIDENT_LOGGING_LEVEL) \
 		--local-target $@ \
 		--files $@ $@.log.gz \
-		$(LANGIDENT_WIP_FORCE_STAGE1) \
+		$(LANGIDENT_WIP_FORCE_STAGE1)) \
 	|| { status=$$?; case $$status in 2|3) exit 0 ;; *) exit $$status ;; esac; } \
 	&& \
 	$(PYTHON) lib/impresso_langident_systems.py \
@@ -854,20 +857,21 @@ endif
 
 $(LOCAL_PATH_LANGIDENT_STAGE1)/stats.json: $(LOCAL_LANGIDENT_SYSTEMS_FILES) FORCE_LANGIDENT_STATISTICS
 	$(MAKE_SILENCE_RECIPE) \
-	$(PYTHON) scripts/check_stage1_newspaper_ready.py \
+	$(PYTHON) -m impresso_cookbook.manage_s3_wip ready \
 		--wip-max-age $(LANGIDENT_WIP_MAX_AGE) \
 		--log-level $(LANGIDENT_LOGGING_LEVEL) \
 		--local-target $@ \
-		$(foreach file,$(LOCAL_LANGIDENT_SYSTEMS_FILES),--stage1-output $(call LocalToS3,$(file))) \
-	|| { status=$$?; case $$status in 1) exit 0 ;; *) exit $$status ;; esac; } \
+		$(foreach file,$(LOCAL_LANGIDENT_SYSTEMS_FILES),--s3-target $(call LocalToS3,$(file))) \
+	|| { status=$$?; case $$status in 3) exit 0 ;; *) exit $$status ;; esac; } \
 	&& \
-	$(PYTHON) -m impresso_cookbook.manage_s3_wip acquire \
+	export IMPRESSO_WIP_ID && \
+	IMPRESSO_WIP_ID=$$($(PYTHON) -m impresso_cookbook.manage_s3_wip acquire --watch-pid $$$$ \
 		--s3-target $(call LocalToS3,$@) \
 		--wip-max-age $(LANGIDENT_WIP_MAX_AGE) \
 		--log-level $(LANGIDENT_LOGGING_LEVEL) \
 		--local-target $@ \
 		--files $@ $(dir $@)stats.json.log.gz \
-		$(LANGIDENT_WIP_FORCE_STAGE2) \
+		$(LANGIDENT_WIP_FORCE_STAGE2)) \
 	|| { status=$$?; case $$status in 2|3) exit 0 ;; *) exit $$status ;; esac; } \
 	&& \
 	mkdir -p $(dir $@) && \
@@ -923,21 +927,22 @@ $(LOCAL_PATH_LANGIDENT)/%.jsonl.bz2: $(LOCAL_PATH_LANGIDENT_STAGE1)/%.jsonl.bz2 
 	$(MAKE_SILENCE_RECIPE) \
 	mkdir -p $(@D) \
   && \
-	$(PYTHON) scripts/check_ensemble_year_ready.py \
-		--stage1-output $(call LocalToS3,$<) \
-		--stats-output $(call LocalToS3,$(LOCAL_PATH_LANGIDENT_STAGE1)/stats.json) \
+	$(PYTHON) -m impresso_cookbook.manage_s3_wip ready \
+		--s3-target $(call LocalToS3,$<) \
+		--s3-target $(call LocalToS3,$(LOCAL_PATH_LANGIDENT_STAGE1)/stats.json) \
 		--wip-max-age $(LANGIDENT_WIP_MAX_AGE) \
 		--log-level $(LANGIDENT_LOGGING_LEVEL) \
 		--local-target $@ \
-	|| { status=$$?; case $$status in 1) exit 0 ;; *) exit $$status ;; esac; } \
+	|| { status=$$?; case $$status in 3) exit 0 ;; *) exit $$status ;; esac; } \
 	&& \
-	$(PYTHON) -m impresso_cookbook.manage_s3_wip acquire \
+	export IMPRESSO_WIP_ID && \
+	IMPRESSO_WIP_ID=$$($(PYTHON) -m impresso_cookbook.manage_s3_wip acquire --watch-pid $$$$ \
 		--s3-target $(call LocalToS3,$@) \
 		--wip-max-age $(LANGIDENT_WIP_MAX_AGE) \
 		--log-level $(LANGIDENT_LOGGING_LEVEL) \
 		--local-target $@ \
 		--files $@ $@.log.gz $(patsubst %.jsonl.bz2,%.diagnostics.json,$@) \
-		$(LANGIDENT_WIP_FORCE_STAGE3) \
+		$(LANGIDENT_WIP_FORCE_STAGE3)) \
 	|| { status=$$?; case $$status in 2|3) exit 0 ;; *) exit $$status ;; esac; } \
 	&& \
 	$(PYTHON) lib/impresso_ensemble_lid.py \

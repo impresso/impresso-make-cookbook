@@ -158,7 +158,7 @@ def test_secondary_upload(monkeypatch, transport, exists, failed):
         ("exists", ["lookup"]),
         ("error", ["lookup"]),
         ("absent", ["lookup", "process", "transfer"]),
-        ("locked-run", ["acquire", "process", "transfer", "release"]),
+        ("locked-run", ["acquire", "process", "publish", "transfer", "release"]),
     ],
 )
 def test_topics_recipe(tmp_path, mode, events):
@@ -179,12 +179,20 @@ def lookup(*args):
         raise OSError("offline")
     return os.environ["MODE"] == "exists"
 if sys.argv[2].endswith("local_to_s3"):
+    def publish(client, target, lock_id):
+        assert target == "s3://bucket/out/a.jsonl.bz2" and lock_id == "test-owner"
+        event("publish")
+    cli.begin_publication = publish
     cli.get_s3_client = object
     cli.s3_file_exists = lookup if "--s3-file-exists" in sys.argv else lambda *a: False
     cli.upload_with_retries = lambda *a: event("transfer") or False
     del sys.argv[1:3]
     cli.main()
 elif sys.argv[2].endswith("manage_s3_wip"):
+    if sys.argv[3] == "acquire":
+        print("test-owner")
+    else:
+        assert os.environ["IMPRESSO_WIP_ID"] == "test-owner"
     event(sys.argv[3])
 else:
     event("process")

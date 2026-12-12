@@ -160,13 +160,14 @@ $(LOCAL_PATH_TOPICS)/%.jsonl.bz2: $(LOCAL_PATH_LINGPROC)/%.jsonl.bz2
 	{ set +e ; \
 	  if [ -z "$(TOPICS_DRY_RUN_OPTION)" ] ; then \
 	    if [ -n "$(TOPICS_WIP_ENABLED)" ] ; then \
-	      $(PYTHON) -m impresso_cookbook.manage_s3_wip acquire \
+	      export IMPRESSO_WIP_ID && \
+	      IMPRESSO_WIP_ID=$$($(PYTHON) -m impresso_cookbook.manage_s3_wip acquire --watch-pid $$$$ \
 	        --s3-target $(call LocalToS3,$@) \
 	        --wip-max-age $(TOPICS_WIP_MAX_AGE) \
 	        --log-level $(TOPICS_LOGGING_LEVEL) \
 	        --local-target $@ \
 	        --files $@ $@.log.gz \
-	        $(TOPICS_WIP_FORCE_OPTION) ; \
+	        $(TOPICS_WIP_FORCE_OPTION)) ; \
 	      status=$$? ; \
 	      case $$status in 0) ;; 2|3) exit 0 ;; *) exit $$status ;; esac ; \
 	    elif [ -n "$(TOPICS_SKIP_IF_OUTPUT_EXISTS_OPTION)" ] && [ -z "$(TOPICS_EFFECTIVE_FORCE_OVERWRITE_OPTION)" ] ; then \

@@ -95,13 +95,14 @@ $(LOCAL_PATH_TEMPLATE)/%.jsonl.bz2: $(LOCAL_PATH_REBUILT)/%.jsonl.bz2
 	{ acquired_wip=0 ; \
 	  status=0 ; \
 	  if [ -n "$(TEMPLATE_WIP_ENABLED)" ] ; then \
-	    $(PYTHON) -m impresso_cookbook.manage_s3_wip acquire \
+	    export IMPRESSO_WIP_ID && \
+	    IMPRESSO_WIP_ID=$$($(PYTHON) -m impresso_cookbook.manage_s3_wip acquire --watch-pid $$$$ \
 	      --s3-target $(call LocalToS3,$@) \
 	      --wip-max-age $(TEMPLATE_WIP_MAX_AGE) \
 	      --log-level $(LOGGING_LEVEL) \
 	      --local-target $@ \
 	      --files $@ $@.log.gz \
-	      $(TEMPLATE_WIP_FORCE_OPTION) || status=$$? ; \
+	      $(TEMPLATE_WIP_FORCE_OPTION)) || status=$$? ; \
 	    case "$$status" in \
 	      0) acquired_wip=1 ;; \
 	      2|3) exit 0 ;; \

@@ -51,124 +51,41 @@ LOCAL_FREQS_BASE_PATH := $(BUILD_DIR)/$(S3_BUCKET_LINGPROC_COMPONENT)/token-freq
   $(call log.debug, LOCAL_FREQS_BASE_PATH)
 
 
-# PATTERN-RULE: compute-frequencies-%-de
-#: Compute German word frequency distribution for a specific newspaper
-#
-# Processes all linguistic processing files for a newspaper to compute German
-# word frequency distributions using jq filters. The process includes S3 existence checking for
-# resumability, local processing with logging, and upload with stampification.
-# Skips processing if output already exists on S3 to enable parallel execution.
+# One lease covers the frequency output and its log, including publication.
+# $(1) is the newspaper (possibly PROVIDER/NEWSPAPER), $(2) is the language.
+define compute_frequency
+@base="$(2)/$(1)_$(2)_freqs" ; \
+local="$(LOCAL_FREQS_BASE_PATH)/$$base" ; remote="$(S3_FREQS_BASE_PATH)/$$base" ; \
+mkdir -p "$$(dirname "$$local")" || exit 1 ; \
+export IMPRESSO_WIP_ID ; \
+IMPRESSO_WIP_ID=$$($(PYTHON) -m impresso_cookbook.manage_s3_wip acquire \
+    --watch-pid $$$$ --s3-target "$$remote.jsonl.bz2" --wip-max-age 2 \
+    --files "$$local.jsonl.bz2" "$$local.log.gz") \
+    || { status=$$?; case $$status in 2|3) exit 0 ;; *) exit $$status ;; esac; } ; \
+status=0 ; \
+LANGUAGE=$(2) $(PYTHON) cookbook/lib/s3_aggregator.py --jq-filter lib/compute_word_frequencies.jq \
+    --s3-prefix s3://$(PATH_LINGPROC_BASE)/$(1) \
+    -o "$$local.jsonl.bz2" --log-file "$$local.log.gz" \
+&& $(PYTHON) -m impresso_cookbook.local_to_s3 \
+    --keep-timestamp-only --set-timestamp --ts-key __file__ \
+    "$$local.jsonl.bz2" "$$remote.jsonl.bz2" "$$local.log.gz" "$$remote.log.gz" \
+|| status=$$? ; \
+release=0 ; \
+$(PYTHON) -m impresso_cookbook.manage_s3_wip release --s3-target "$$remote.jsonl.bz2" || release=$$? ; \
+if [ "$$status" -ne 0 ]; then exit "$$status"; fi ; exit "$$release"
+endef
+
 compute-frequencies-%-de:
-	@mkdir -p $(LOCAL_FREQS_BASE_PATH)/de
-	@set +e; \
-	$(PYTHON) -m impresso_cookbook.local_to_s3 --exit-2-if-exists --s3-file-exists $(S3_FREQS_BASE_PATH)/de/$*_de_freqs.jsonl.bz2 --wip --wip-max-age 2 --create-wip $(LOCAL_FREQS_BASE_PATH)/de/$*_de_freqs.jsonl.bz2 $(S3_FREQS_BASE_PATH)/de/$*_de_freqs.jsonl.bz2 $(LOCAL_FREQS_BASE_PATH)/de/$*_de_freqs.log.gz $(S3_FREQS_BASE_PATH)/de/$*_de_freqs.log.gz ; status=$$?; \
-	set -e; \
-	if [ $$status -eq 2 ]; then \
-		echo "File already exists or WIP in progress, skipping processing for $*_de_freqs.jsonl.bz2"; \
-	elif [ $$status -ne 0 ]; then \
-		exit $$status; \
-	else \
-		LANGUAGE=de $(PYTHON) cookbook/lib/s3_aggregator.py --jq-filter lib/compute_word_frequencies.jq \
-		--s3-prefix s3://$(PATH_LINGPROC_BASE)/$* \
-		-o $(LOCAL_FREQS_BASE_PATH)/de/$*_de_freqs.jsonl.bz2 \
-		--log-file $(LOCAL_FREQS_BASE_PATH)/de/$*_de_freqs.log.gz && \
-		$(PYTHON) -m impresso_cookbook.local_to_s3 \
-		--keep-timestamp-only \
-		--set-timestamp \
-		--ts-key __file__ \
-		--remove-wip \
-		$(LOCAL_FREQS_BASE_PATH)/de/$*_de_freqs.jsonl.bz2 $(S3_FREQS_BASE_PATH)/de/$*_de_freqs.jsonl.bz2 \
-		$(LOCAL_FREQS_BASE_PATH)/de/$*_de_freqs.log.gz $(S3_FREQS_BASE_PATH)/de/$*_de_freqs.log.gz; \
-	fi
-
-
-# PATTERN-RULE: compute-frequencies-%-fr
-#: Compute French word frequency distribution for a specific newspaper
-#
-# Processes all linguistic processing files for a newspaper to compute French
-# word frequency distributions using jq filters. The process includes S3 existence checking for
-# resumability, local processing with logging, and upload with stampification.
-# Skips processing if output already exists on S3 to enable parallel execution.
+	$(call compute_frequency,$*,de)
 compute-frequencies-%-fr:
-	@mkdir -p $(LOCAL_FREQS_BASE_PATH)/fr
-	@set +e; \
-	$(PYTHON) -m impresso_cookbook.local_to_s3 --exit-2-if-exists --s3-file-exists $(S3_FREQS_BASE_PATH)/fr/$*_fr_freqs.jsonl.bz2 --wip --wip-max-age 2 --create-wip $(LOCAL_FREQS_BASE_PATH)/fr/$*_fr_freqs.jsonl.bz2 $(S3_FREQS_BASE_PATH)/fr/$*_fr_freqs.jsonl.bz2 $(LOCAL_FREQS_BASE_PATH)/fr/$*_fr_freqs.log.gz $(S3_FREQS_BASE_PATH)/fr/$*_fr_freqs.log.gz ; status=$$?; \
-	set -e; \
-	if [ $$status -eq 2 ]; then \
-		echo "File already exists or WIP in progress, skipping processing for $*_fr_freqs.jsonl.bz2"; \
-	elif [ $$status -ne 0 ]; then \
-		exit $$status; \
-	else \
-		LANGUAGE=fr $(PYTHON) cookbook/lib/s3_aggregator.py --jq-filter lib/compute_word_frequencies.jq \
-		--s3-prefix s3://$(PATH_LINGPROC_BASE)/$* \
-		-o $(LOCAL_FREQS_BASE_PATH)/fr/$*_fr_freqs.jsonl.bz2 \
-		--log-file $(LOCAL_FREQS_BASE_PATH)/fr/$*_fr_freqs.log.gz && \
-		$(PYTHON) -m impresso_cookbook.local_to_s3 \
-		--keep-timestamp-only \
-		--set-timestamp \
-		--ts-key __file__ \
-		--remove-wip \
-		$(LOCAL_FREQS_BASE_PATH)/fr/$*_fr_freqs.jsonl.bz2 $(S3_FREQS_BASE_PATH)/fr/$*_fr_freqs.jsonl.bz2 \
-		$(LOCAL_FREQS_BASE_PATH)/fr/$*_fr_freqs.log.gz $(S3_FREQS_BASE_PATH)/fr/$*_fr_freqs.log.gz; \
-	fi
-
-
-# PATTERN-RULE: compute-frequencies-%-en
-#: Compute English word frequency distribution for a specific newspaper
-#
-# Processes all linguistic processing files for a newspaper to compute English
-# word frequency distributions using jq filters. The process includes S3 existence checking for
-# resumability, local processing with logging, and upload with stampification.
-# Skips processing if output already exists on S3 to enable parallel execution.
+	$(call compute_frequency,$*,fr)
 compute-frequencies-%-en:
-	@mkdir -p $(LOCAL_FREQS_BASE_PATH)/en
-	@set +e; \
-	$(PYTHON) -m impresso_cookbook.local_to_s3 --exit-2-if-exists --s3-file-exists $(S3_FREQS_BASE_PATH)/en/$*_en_freqs.jsonl.bz2 --wip --wip-max-age 2 --create-wip $(LOCAL_FREQS_BASE_PATH)/en/$*_en_freqs.jsonl.bz2 $(S3_FREQS_BASE_PATH)/en/$*_en_freqs.jsonl.bz2 $(LOCAL_FREQS_BASE_PATH)/en/$*_en_freqs.log.gz $(S3_FREQS_BASE_PATH)/en/$*_en_freqs.log.gz ; status=$$?; \
-	set -e; \
-	if [ $$status -eq 2 ]; then \
-		echo "File already exists or WIP in progress, skipping processing for $*_en_freqs.jsonl.bz2"; \
-	elif [ $$status -ne 0 ]; then \
-		exit $$status; \
-	else \
-		LANGUAGE=en $(PYTHON) cookbook/lib/s3_aggregator.py --jq-filter lib/compute_word_frequencies.jq \
-		--s3-prefix s3://$(PATH_LINGPROC_BASE)/$* \
-		-o $(LOCAL_FREQS_BASE_PATH)/en/$*_en_freqs.jsonl.bz2 \
-		--log-file $(LOCAL_FREQS_BASE_PATH)/en/$*_en_freqs.log.gz && \
-		$(PYTHON) -m impresso_cookbook.local_to_s3 \
-		--keep-timestamp-only \
-		--set-timestamp \
-		--ts-key __file__ \
-		--remove-wip \
-		$(LOCAL_FREQS_BASE_PATH)/en/$*_en_freqs.jsonl.bz2 $(S3_FREQS_BASE_PATH)/en/$*_en_freqs.jsonl.bz2 \
-		$(LOCAL_FREQS_BASE_PATH)/en/$*_en_freqs.log.gz $(S3_FREQS_BASE_PATH)/en/$*_en_freqs.log.gz; \
-	fi
+	$(call compute_frequency,$*,en)
 
-
-# Explicitly generate per-newspaper targets so newspaper ids containing provider
-# prefixes, such as BNF/legaulois, are matched as full target names.
+# Explicit rules also match newspaper IDs that contain a provider slash.
 define compute_frequency_rule
 compute-frequencies-$(1)-$(2):
-	@mkdir -p $(dir $(LOCAL_FREQS_BASE_PATH)/$(2)/$(1)_$(2)_freqs.jsonl.bz2)
-	@set +e; \
-	$(PYTHON) -m impresso_cookbook.local_to_s3 --exit-2-if-exists --s3-file-exists $(S3_FREQS_BASE_PATH)/$(2)/$(1)_$(2)_freqs.jsonl.bz2 --wip --wip-max-age 2 --create-wip $(LOCAL_FREQS_BASE_PATH)/$(2)/$(1)_$(2)_freqs.jsonl.bz2 $(S3_FREQS_BASE_PATH)/$(2)/$(1)_$(2)_freqs.jsonl.bz2 $(LOCAL_FREQS_BASE_PATH)/$(2)/$(1)_$(2)_freqs.log.gz $(S3_FREQS_BASE_PATH)/$(2)/$(1)_$(2)_freqs.log.gz ; status=$$$$?; \
-	set -e; \
-	if [ $$$$status -eq 2 ]; then \
-		echo "File already exists or WIP in progress, skipping processing for $(1)_$(2)_freqs.jsonl.bz2"; \
-	elif [ $$$$status -ne 0 ]; then \
-		exit $$$$status; \
-	else \
-		LANGUAGE=$(2) $(PYTHON) cookbook/lib/s3_aggregator.py --jq-filter lib/compute_word_frequencies.jq \
-		--s3-prefix s3://$(PATH_LINGPROC_BASE)/$(1) \
-		-o $(LOCAL_FREQS_BASE_PATH)/$(2)/$(1)_$(2)_freqs.jsonl.bz2 \
-		--log-file $(LOCAL_FREQS_BASE_PATH)/$(2)/$(1)_$(2)_freqs.log.gz && \
-		$(PYTHON) -m impresso_cookbook.local_to_s3 \
-		--keep-timestamp-only \
-		--set-timestamp \
-		--ts-key __file__ \
-		--remove-wip \
-		$(LOCAL_FREQS_BASE_PATH)/$(2)/$(1)_$(2)_freqs.jsonl.bz2 $(S3_FREQS_BASE_PATH)/$(2)/$(1)_$(2)_freqs.jsonl.bz2 \
-		$(LOCAL_FREQS_BASE_PATH)/$(2)/$(1)_$(2)_freqs.log.gz $(S3_FREQS_BASE_PATH)/$(2)/$(1)_$(2)_freqs.log.gz; \
-	fi
+	$$(call compute_frequency,$(1),$(2))
 endef
 
 $(foreach newspaper,$(ALL_NEWSPAPERS),$(foreach language,de fr en,$(eval $(call compute_frequency_rule,$(newspaper),$(language)))))

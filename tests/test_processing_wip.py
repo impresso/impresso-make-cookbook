@@ -18,6 +18,11 @@ elif 'impresso_cookbook.local_to_s3' in args:
     stage = 'preflight' if '--s3-file-exists' in args else 'upload'
 else:
     stage = 'process'
+if stage == 'acquire':
+    assert int(args[args.index('--watch-pid') + 1]) > 1
+    print("test-owner")
+elif stage == 'release' or (stage == 'upload' and 'IMPRESSO_WIP_ID' in os.environ):
+    assert os.environ['IMPRESSO_WIP_ID'] == 'test-owner'
 with open(os.environ['CALLS'], 'a') as f:
     f.write(json.dumps([stage, args]) + '\n')
 if stage == 'process':

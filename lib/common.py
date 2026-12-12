@@ -13,6 +13,7 @@ import os
 import sys
 import time
 import traceback
+from uuid import uuid4
 from typing import Optional, List, Generator, Tuple, Any, Dict
 
 import boto3
@@ -573,7 +574,7 @@ def upload_with_retries(
         bool: True if the file was successfully overwritten, False otherwise.
     """
     bucket, key = parse_s3_path(s3_path)
-    tmp_key = key + ".tmp"
+    tmp_key = f"{key}.{uuid4().hex}.tmp"
     local_md5 = calculate_md5(local_file_path)
 
     for attempt in range(max_retries):

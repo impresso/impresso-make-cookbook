@@ -67,7 +67,7 @@ LINGPROC_QUIET_OPTION ?=
 # When enabled, the system will:
 # - Check for existing WIP files on S3 before starting processing
 # - Create WIP files to signal work in progress
-# - Remove stale WIP files (older than LINGPROC_WIP_MAX_AGE)
+# - Replace expired processing locks (older than LINGPROC_WIP_MAX_AGE)
 # - Remove WIP files after successful completion
 LINGPROC_WIP_ENABLED ?= 1
   $(call log.debug, LINGPROC_WIP_ENABLED)
@@ -75,7 +75,7 @@ LINGPROC_WIP_ENABLED ?= 1
 # USER-VARIABLE: LINGPROC_WIP_MAX_AGE
 # Maximum age in hours for WIP files before considering them stale.
 #
-# If a WIP file is older than this value, it will be removed and processing can proceed.
+# Processing locks can be replaced after missed renewals. Publishing locks require review.
 # Can be fractional (e.g., 0.1 for 6 minutes, useful for testing).
 # Default: 1 hour
 LINGPROC_WIP_MAX_AGE ?= 1
@@ -216,13 +216,14 @@ $(LOCAL_PATH_LINGPROC)/%.jsonl.bz2: $(LOCAL_PATH_REBUILT)/%.jsonl.bz2 $(LOCAL_PA
 	{ acquired_wip=0 ; \
 	  status=0 ; \
 	  if [ -n "$(LINGPROC_WIP_ENABLED)" ] ; then \
-	    $(PYTHON) -m impresso_cookbook.manage_s3_wip acquire \
+	    export IMPRESSO_WIP_ID && \
+	    IMPRESSO_WIP_ID=$$($(PYTHON) -m impresso_cookbook.manage_s3_wip acquire --watch-pid $$$$ \
 	      --s3-target $(call LocalToS3,$@) \
 	      --wip-max-age $(LINGPROC_WIP_MAX_AGE) \
 	      --log-level $(LINGPROC_LOGGING_LEVEL) \
 	      --local-target $@ \
 	      --files $@ $@.log.gz \
-	      $(LINGPROC_WIP_FORCE_OPTION) || status=$$? ; \
+	      $(LINGPROC_WIP_FORCE_OPTION)) || status=$$? ; \
 	    case "$$status" in \
 	      0) acquired_wip=1 ;; \
 	      2|3) exit 0 ;; \
@@ -286,13 +287,14 @@ $(LOCAL_PATH_LINGPROC)/%.jsonl.bz2: $(LOCAL_PATH_REBUILT)/%.jsonl.bz2
 	{ acquired_wip=0 ; \
 	  status=0 ; \
 	  if [ -n "$(LINGPROC_WIP_ENABLED)" ] ; then \
-	    $(PYTHON) -m impresso_cookbook.manage_s3_wip acquire \
+	    export IMPRESSO_WIP_ID && \
+	    IMPRESSO_WIP_ID=$$($(PYTHON) -m impresso_cookbook.manage_s3_wip acquire --watch-pid $$$$ \
 	      --s3-target $(call LocalToS3,$@) \
 	      --wip-max-age $(LINGPROC_WIP_MAX_AGE) \
 	      --log-level $(LINGPROC_LOGGING_LEVEL) \
 	      --local-target $@ \
 	      --files $@ $@.log.gz \
-	      $(LINGPROC_WIP_FORCE_OPTION) || status=$$? ; \
+	      $(LINGPROC_WIP_FORCE_OPTION)) || status=$$? ; \
 	    case "$$status" in \
 	      0) acquired_wip=1 ;; \
 	      2|3) exit 0 ;; \

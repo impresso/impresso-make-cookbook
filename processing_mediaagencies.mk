@@ -299,13 +299,14 @@ $(MAKE_SILENCE_RECIPE) \
 	{ acquired_wip=0 ; \
 	  status=0 ; \
 	  if [ -n "$(MEDIAAGENCIES_WIP_ENABLED)" ] ; then \
-	    $(PYTHON) -m impresso_cookbook.manage_s3_wip acquire \
+	    export IMPRESSO_WIP_ID && \
+	    IMPRESSO_WIP_ID=$$($(PYTHON) -m impresso_cookbook.manage_s3_wip acquire --watch-pid $$$$ \
 	      --s3-target $(call LocalToS3,$@) \
 	      --wip-max-age $(MEDIAAGENCIES_WIP_MAX_AGE) \
 	      --log-level $(LOGGING_LEVEL) \
 	      --local-target $@ \
 	      --files $@ $@.log.gz \
-	      $(MEDIAAGENCIES_WIP_FORCE_OPTION) || status=$$? ; \
+	      $(MEDIAAGENCIES_WIP_FORCE_OPTION)) || status=$$? ; \
 	    case "$$status" in \
 	      0) acquired_wip=1 ;; \
 	      2|3) exit 0 ;; \

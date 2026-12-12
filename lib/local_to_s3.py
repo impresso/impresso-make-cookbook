@@ -9,37 +9,30 @@ s3_path arguments, including advanced features for parallel processing workflows
 Key Features:
 - S3 file existence checking with exit codes for makefile integration
 - Work-in-progress (WIP) file management for preventing concurrent processing
-- Automatic WIP file creation with hostname, IP address, username, and timestamp tracking
-- Stale WIP file detection and cleanup based on configurable age limits
+- Owner-checked publication for WIP-enabled recipes
 - File pair uploading with dependency management (data files + log files)
 - Timestamp metadata extraction and setting for JSONL and other file types
 - Local file truncation with timestamp preservation for space management
 - Comprehensive logging and error handling for production workflows
 
-WIP Workflow:
-1. Check file existence: --s3-file-exists --wip --create-wip creates WIP if needed
-2. Process files: Standard processing occurs while WIP file indicates work in progress
-3. Upload and cleanup: --remove-wip removes WIP files after successful upload
+WIP-enabled recipes export IMPRESSO_WIP_ID from manage_s3_wip acquire.
+The first destination is the protected target. The recipe releases the lock
+after all transfers and metadata updates, including on handled failures.
 
 Exit Codes for --s3-file-exists:
 By default, --s3-file-exists keeps traditional existence-test semantics:
 
 - 0: The requested S3 object exists.
-- 1: The requested S3 object does not exist and no WIP file was created.
+- 1: The requested S3 object does not exist, or the check failed.
 - 2: A non-stale WIP file exists, so another process is already working.
-
-When --create-wip is used and the target object is missing, a WIP file is created
-and the command exits with 0. This historical behavior is used by processing
-recipes that chain the preflight check with `&& process`.
 
 Some aggregation/preflight recipes need a different convention where 0 means
 "continue processing" and 2 means "skip because output already exists or WIP is
 active". Those recipes must opt in with --exit-2-if-exists. In that mode:
 
-- 0: The target is missing and processing may continue; if --create-wip was used,
-     the WIP file was created.
+- 0: The target is missing and processing may continue.
 - 2: The target already exists, or a non-stale WIP file exists.
-- 1: Error, or missing target without WIP creation in legacy-compatible cases.
+- 1: The check failed.
 
 Do not use --exit-2-if-exists for generic existence checks. It is intended for
 Make preflight recipes that explicitly inspect the exit status before deciding
@@ -75,23 +68,6 @@ This ensures that log files remain synchronized with their content files, preven
 situations where regenerated content files have outdated log files on S3.
 
 Usage Examples:
-    # Check existence and create WIP (for makefile integration)
-    python3 -m impresso_cookbook.local_to_s3 --s3-file-exists s3://bucket/file.txt.gz \\
-        --wip --wip-max-age 2 --create-wip \\
-        local1.txt.gz s3://bucket/file1.txt.gz local1.log.gz s3://bucket/file1.log.gz
-
-    # Preflight where Make treats 0 as process and 2 as skip
-    python3 -m impresso_cookbook.local_to_s3 --exit-2-if-exists \\
-        --s3-file-exists s3://bucket/file.json.bz2 \\
-        --wip --wip-max-age 2 --create-wip \\
-        local.json.bz2 s3://bucket/file.json.bz2 \\
-        local.log.gz s3://bucket/file.log.gz
-
-    # Upload files and remove WIP
-    python3 -m impresso_cookbook.local_to_s3 --remove-wip --set-timestamp \\
-        --keep-timestamp-only --ts-key __file__ \\
-        local1.txt.gz s3://bucket/file1.txt.gz local1.log.gz s3://bucket/file1.log.gz
-
     # Simple upload without WIP management
     python3 -m impresso_cookbook.local_to_s3 \
         localpath1 s3path1 localpath2 s3path2 \
@@ -113,9 +89,6 @@ import sys
 import traceback
 import tempfile
 import shutil
-import socket
-import json
-import getpass
 from datetime import datetime, timezone
 from dotenv import load_dotenv
 
@@ -128,6 +101,8 @@ from impresso_cookbook import (
     S3TimestampProcessor,
     s3_file_exists,
 )
+
+from impresso_cookbook.s3_pipeline_support import begin_publication, has_active_wip
 
 log = logging.getLogger(__name__)
 
@@ -261,16 +236,6 @@ def main():
         help="Logging level (default: %(default)s)",
     )
     parser.add_argument(
-        "--create-wip",
-        action="store_true",
-        help="Create a WIP file before processing to prevent concurrent execution.",
-    )
-    parser.add_argument(
-        "--remove-wip",
-        action="store_true",
-        help="Remove WIP files after successful upload.",
-    )
-    parser.add_argument(
         "--forbid-extensions",
         nargs="+",
         default=[".stamp", ".last_synced"],
@@ -281,10 +246,6 @@ def main():
     )
 
     args = parser.parse_args()
-
-    # If --create-wip is set, automatically enable --wip
-    if args.create_wip:
-        args.wip = True
 
     # Set up logging using common.py
     setup_logging(args.log_level, args.log_file, logger=log)
@@ -298,110 +259,8 @@ def main():
             if exists:
                 log.info("S3 file exists: %s", args.s3_file_exists)
                 sys.exit(2 if args.exit_2_if_exists else 0)
-            # WIP file management (still needs direct S3 ops, but use parse_s3_path)
-            if args.wip:
-                wip_path = args.s3_file_exists + ".wip"
-                bucket, key = parse_s3_path(wip_path)
-                try:
-                    response = s3_client.head_object(Bucket=bucket, Key=key)
-                    wip_modified = response["LastModified"]
-
-                    now = datetime.now(timezone.utc)
-                    age_hours = (now - wip_modified).total_seconds() / 3600
-                    if age_hours > args.wip_max_age:
-                        log.info(
-                            "Stale WIP file found (%.1f hours old), removing: %s",
-                            age_hours,
-                            wip_path,
-                        )
-                        s3_client.delete_object(Bucket=bucket, Key=key)
-                        log.info("S3 file does not exist: %s", args.s3_file_exists)
-                    else:
-                        log.info(
-                            "WIP file in progress (%.1f hours old): %s",
-                            age_hours,
-                            wip_path,
-                        )
-                        try:
-                            wip_obj = s3_client.get_object(Bucket=bucket, Key=key)
-                            wip_content = wip_obj["Body"].read().decode("utf-8")
-                            wip_info = json.loads(wip_content)
-                            log.info(
-                                "WIP file being processed by user: %s on host: %s (%s)",
-                                wip_info.get("username", "unknown"),
-                                wip_info.get("hostname", "unknown"),
-                                wip_info.get("ip_address", "unknown"),
-                            )
-                        except Exception as e:
-                            log.debug("Could not read WIP file content: %s", e)
-                        # Exit 2 to signal WIP exists - Make should skip processing
-                        sys.exit(2)
-                except s3_client.exceptions.NoSuchKey:
-                    # No WIP file exists - this is normal, continue
-                    log.debug(
-                        "No WIP file found at %s, processing can proceed", wip_path
-                    )
-                except Exception as e:
-                    # Only log warning for unexpected errors (not 404/NoSuchKey)
-                    if "404" not in str(e) and "NoSuchKey" not in str(e):
-                        log.warning("Error checking WIP file %s: %s", wip_path, e)
-                    else:
-                        log.debug(
-                            "No WIP file found at %s (404), processing can proceed",
-                            wip_path,
-                        )
-            # If --create-wip is used during file existence check, create WIP
-            # and exit 1 to proceed
-            if args.create_wip and args.files:
-                hostname = socket.gethostname()
-                try:
-                    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                    s.connect(("8.8.8.8", 80))
-                    ip_address = s.getsockname()[0]
-                    s.close()
-                except Exception:
-                    ip_address = "127.0.0.1"
-                wip_info = {
-                    "hostname": hostname,
-                    "ip_address": ip_address,
-                    "username": getpass.getuser(),
-                    "start_time": datetime.now().isoformat(),
-                    "pid": os.getpid(),
-                    "files": args.files,
-                }
-                file_pairs = [
-                    (args.files[i], args.files[i + 1])
-                    for i in range(0, len(args.files), 2)
-                ]
-                for local_path, s3_path in file_pairs:
-                    if local_path.endswith((".txt.gz", ".jsonl.bz2", ".json.bz2")):
-                        wip_path = s3_path + ".wip"
-                        wip_content = json.dumps(wip_info, indent=2)
-                        bucket, key = parse_s3_path(wip_path)
-                        try:
-                            s3_client.put_object(
-                                Bucket=bucket,
-                                Key=key,
-                                Body=wip_content.encode("utf-8"),
-                                ContentType="application/json",
-                            )
-                            log.info(
-                                "Created WIP file during existence check: %s (host: %s,"
-                                " IP: %s, user: %s)",
-                                wip_path,
-                                hostname,
-                                ip_address,
-                                getpass.getuser(),
-                            )
-                        except Exception as e:
-                            log.error("Failed to create WIP file %s: %s", wip_path, e)
-                # When WIP is created successfully, exit 0 to allow make to continue
-                log.info(
-                    "S3 file does not exist: %s, WIP created, continuing",
-                    args.s3_file_exists,
-                )
-                sys.exit(0)
-            # S3 file doesn't exist and no WIP was created
+            if args.wip and has_active_wip(s3_client, args.s3_file_exists, args.wip_max_age):
+                sys.exit(2)
             log.info("S3 file does not exist: %s", args.s3_file_exists)
             sys.exit(0 if args.exit_2_if_exists else 1)
         except Exception as e:
@@ -435,45 +294,8 @@ def main():
                 raise ValueError(f"Missing or empty upload file: {local_path}")
 
         s3_client = get_s3_client()
-        # Create WIP files if requested (only when NOT doing existence check)
-        if args.create_wip and args.files and not args.s3_file_exists:
-            hostname = socket.gethostname()
-            try:
-                s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                s.connect(("8.8.8.8", 80))
-                ip_address = s.getsockname()[0]
-                s.close()
-            except Exception:
-                ip_address = "127.0.0.1"
-            wip_info = {
-                "hostname": hostname,
-                "ip_address": ip_address,
-                "username": getpass.getuser(),
-                "start_time": datetime.now().isoformat(),
-                "pid": os.getpid(),
-                "files": args.files,
-            }
-            for local_path, s3_path in file_pairs:
-                if local_path.endswith((".txt.gz", ".jsonl.bz2", ".json.bz2")):
-                    wip_path = s3_path + ".wip"
-                    wip_content = json.dumps(wip_info, indent=2)
-                    bucket, key = parse_s3_path(wip_path)
-                    try:
-                        s3_client.put_object(
-                            Bucket=bucket,
-                            Key=key,
-                            Body=wip_content.encode("utf-8"),
-                            ContentType="application/json",
-                        )
-                        log.info(
-                            "Created WIP file: %s (host: %s, IP: %s, user: %s)",
-                            wip_path,
-                            hostname,
-                            ip_address,
-                            getpass.getuser(),
-                        )
-                    except Exception as e:
-                        log.error("Failed to create WIP file %s: %s", wip_path, e)
+        if "IMPRESSO_WIP_ID" in os.environ:
+            begin_publication(s3_client, file_pairs[0][1], os.environ["IMPRESSO_WIP_ID"])
         log.info("Uploading %d file pair(s) to S3", len(file_pairs))
         # Track successfully uploaded files for timestamp setting
         uploaded_files = []
@@ -756,17 +578,6 @@ def main():
 
         log.info("=" * 80)
 
-        # Clean up WIP files after successful upload
-        if args.remove_wip:
-            for local_path, s3_path in uploaded_files:
-                if local_path.endswith((".txt.gz", ".jsonl.bz2", ".json.bz2")):
-                    wip_path = s3_path + ".wip"
-                    bucket, key = parse_s3_path(wip_path)
-                    try:
-                        s3_client.delete_object(Bucket=bucket, Key=key)
-                        log.info("Removed WIP file: %s", wip_path)
-                    except Exception as e:
-                        log.warning("Failed to remove WIP file %s: %s", wip_path, e)
         # Set timestamps on S3 files if requested
         if args.set_timestamp:
             if uploaded_files:

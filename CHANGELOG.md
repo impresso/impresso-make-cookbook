@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### WIP protocol change
+
+- Upgrade all workers and their Python packages together. Recipes now renew processing locks, reserve publication and conditionally release by owner. Use the endpoint probe documented in README before deployment. Publishing and legacy locks cannot expire automatically.
+- The uploader no longer accepts `--create-wip` or `--remove-wip`. Use `manage_s3_wip` with an exported owner ID. Concurrent uploads now have separate temporary keys.
+
 ### Fixed
 
 - Uploads preserve the original file mtime on local stamps and use UTC for file-derived `impresso-last-ts` metadata at the existing whole-second resolution.

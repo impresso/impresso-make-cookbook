@@ -205,13 +205,14 @@ $(MAKE_SILENCE_RECIPE) \
 mkdir -p $(@D) && \
 { set +e ; \
   if [ -n "$(CONSOLIDATEDCANONICAL_WIP_ENABLED)" ] ; then \
-    $(PYTHON) -m impresso_cookbook.manage_s3_wip acquire \
+    export IMPRESSO_WIP_ID && \
+    IMPRESSO_WIP_ID=$$($(PYTHON) -m impresso_cookbook.manage_s3_wip acquire --watch-pid $$$$ \
       --s3-target $(call LocalToS3,$@,'') \
       --wip-max-age $(CONSOLIDATEDCANONICAL_WIP_MAX_AGE) \
       --log-level $(LOGGING_LEVEL) \
       --local-target $@ \
       --files $@ $@.log.gz \
-      $(CONSOLIDATEDCANONICAL_WIP_FORCE_OPTION) ; \
+      $(CONSOLIDATEDCANONICAL_WIP_FORCE_OPTION)) ; \
     status=$$? ; \
     case $$status in 0) ;; 2|3) exit 0 ;; *) exit $$status ;; esac ; \
   fi ; \
