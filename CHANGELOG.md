@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Uploads preserve the original file mtime on local stamps and use UTC for file-derived `impresso-last-ts` metadata at the existing whole-second resolution.
 - Stamp-only sync preserves payloads and reconciles missing file and directory markers within the selected scope. Update the installed Python package together with the Make fragments for `--sync-scope` and `--protect-empty-bz2`.
 - Failed transfers now exit 1 in both upload CLIs. Make requests recovery copies under `$(BUILD_DIR)/recovery`. Topics preflight stops on lookup errors when WIP is off.
 

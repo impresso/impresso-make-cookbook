@@ -1,6 +1,8 @@
 """Offline upload tests using the real CLI argument parser and Make recipe."""
 
 import os
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 import subprocess
 import sys
@@ -53,10 +55,52 @@ def test_failed_content_skips_log_and_continues(transport, log, caplog):
     transport.side_effect = [False, True]
     assert run("--set-timestamp", "--keep-timestamp-only", *args) == 1
     assert [c.args[1] for c in transport.call_args_list] == args[::4]
-    upload.keep_timestamp_only.assert_called_once_with("b.jsonl.bz2")
+    upload.keep_timestamp_only.assert_called_once_with(
+        "b.jsonl.bz2", mtime_ns=Path("b.jsonl.bz2").stat().st_mtime_ns
+    )
     assert upload.S3TimestampProcessor.call_args.kwargs["s3_file"] == args[-1]
     assert "Failed uploads" in caplog.text
     assert Path(args[0]).read_bytes() == b"payload"
+
+
+@pytest.mark.parametrize("zone", ["UTC", "Europe/Zurich"])
+@pytest.mark.parametrize("month", [1, 7])
+@pytest.mark.parametrize("truncate", [False, True])
+def test_original_file_time_in_utc(transport, monkeypatch, zone, month, truncate):
+    from impresso_cookbook.common import keep_timestamp_only
+
+    monkeypatch.setattr(upload, "keep_timestamp_only", keep_timestamp_only)
+    args = pairs("a.jsonl.bz2", "a.log.gz")
+    client = upload.get_s3_client()
+    client.head_object.return_value = {"Metadata": {"other": "retained"}}
+    expected = []
+    for index, name in enumerate(args[::2]):
+        instant = datetime(2025, month, 1, 23, 59, index, tzinfo=timezone.utc)
+        ns = int(instant.timestamp()) * 10**9 + 123456789
+        os.utime(name, ns=(ns, ns))
+        expected.append(
+            (Path(name).stat().st_mtime_ns, instant.strftime("%Y-%m-%dT%H:%M:%SZ"))
+        )
+    options = ["--keep-timestamp-only"] if truncate else []
+    try:
+        with monkeypatch.context() as patch:
+            patch.setenv("TZ", zone)
+            time.tzset()
+            assert run("--set-timestamp", "--ts-key", "__file__", *options, *args) == 0
+    finally:
+        time.tzset()
+
+    assert client.copy_object.call_count == 2
+    for name, (ns, timestamp), call in zip(
+        args[::2], expected, client.copy_object.call_args_list
+    ):
+        assert Path(name).stat().st_mtime_ns == ns
+        assert Path(name).read_bytes() == (b"" if truncate else b"payload")
+        assert call.kwargs["Metadata"] == {
+            "other": "retained",
+            "impresso-last-ts": timestamp,
+        }
+    upload.S3TimestampProcessor.assert_not_called()
 
 
 def test_missing_log_prevents_publication(transport):

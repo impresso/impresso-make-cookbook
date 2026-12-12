@@ -110,14 +110,13 @@ import argparse
 import logging
 import os
 import sys
-import time
 import traceback
 import tempfile
 import shutil
 import socket
 import json
 import getpass
-from datetime import datetime
+from datetime import datetime, timezone
 from dotenv import load_dotenv
 
 from impresso_cookbook import (
@@ -306,7 +305,6 @@ def main():
                 try:
                     response = s3_client.head_object(Bucket=bucket, Key=key)
                     wip_modified = response["LastModified"]
-                    from datetime import timezone
 
                     now = datetime.now(timezone.utc)
                     age_hours = (now - wip_modified).total_seconds() / 3600
@@ -479,6 +477,7 @@ def main():
         log.info("Uploading %d file pair(s) to S3", len(file_pairs))
         # Track successfully uploaded files for timestamp setting
         uploaded_files = []
+        file_mtimes_ns = {}
 
         # Statistics tracking for final summary
         stats = {
@@ -554,9 +553,6 @@ def main():
                                     s3_timestamp = datetime.fromisoformat(
                                         s3_timestamp_str.replace("Z", "+00:00")
                                     )
-                                    # Get local file modification time as timezone-aware
-                                    from datetime import timezone
-
                                     local_mtime = datetime.fromtimestamp(
                                         os.path.getmtime(local_path), tz=timezone.utc
                                     )
@@ -643,6 +639,10 @@ def main():
                     pair_idx += 1
                 continue
 
+            # Save the source time before transfer or truncation can change it.
+            if args.set_timestamp or args.keep_timestamp_only:
+                file_mtimes_ns[local_path] = os.stat(local_path).st_mtime_ns
+
             # Use upload_with_retries for robust uploads
             try:
                 uploaded = upload_with_retries(s3_client, local_path, s3_path)
@@ -688,7 +688,7 @@ def main():
                     "Truncating %s and keeping only timestamp after upload",
                     local_path,
                 )
-                keep_timestamp_only(local_path)
+                keep_timestamp_only(local_path, mtime_ns=file_mtimes_ns[local_path])
 
             pair_idx += 1
 
@@ -773,10 +773,6 @@ def main():
                 log.info(
                     "Setting timestamps on %d uploaded file(s)", len(uploaded_files)
                 )
-                file_mtimes = {}
-                for local_path, s3_path in uploaded_files:
-                    if os.path.exists(local_path):
-                        file_mtimes[local_path] = os.path.getmtime(local_path)
                 for local_path, s3_path in uploaded_files:
                     log.info("Processing timestamp for: %s", s3_path)
                     try:
@@ -796,12 +792,9 @@ def main():
                             timestamp_processor.update_metadata_for_file()
                             log.info("Successfully set timestamp for %s", s3_path)
                         else:
-                            if local_path in file_mtimes:
-                                file_mtime = file_mtimes[local_path]
-                            else:
-                                file_mtime = time.time()
+                            # Keep whole seconds in metadata, including at UTC day boundaries.
                             file_timestamp = datetime.fromtimestamp(
-                                file_mtime
+                                file_mtimes_ns[local_path] // 1_000_000_000, tz=timezone.utc
                             ).strftime("%Y-%m-%dT%H:%M:%SZ")
                             log.info(
                                 "Using file modification date %s for %s",

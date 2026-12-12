@@ -685,7 +685,10 @@ def download_with_retries(
 
 
 def keep_timestamp_only(
-    input_path: str, timestamp: datetime.datetime | None = None
+    input_path: str,
+    timestamp: datetime.datetime | None = None,
+    *,
+    mtime_ns: int | None = None,
 ) -> None:
     """
     Truncates the file to zero length and updates its metadata to the UTC timestamp.
@@ -693,7 +696,8 @@ def keep_timestamp_only(
     Args:
         input_path (str): The path to the file to be truncated and timestamped.
         timestamp (datetime, optional): The UTC timestamp to set for the file's
-            metadata. If not provided, the current UTC time will be used.
+            metadata. Defaults to the current UTC time when neither time is given.
+        mtime_ns: Original file mtime in nanoseconds, instead of a datetime.
 
     Raises:
         Exception: If an error occurs during the truncation or timestamp update process.
@@ -712,26 +716,21 @@ def keep_timestamp_only(
     """
 
     try:
+        if mtime_ns is not None and timestamp is not None:
+            raise ValueError("Specify either timestamp or mtime_ns")
         # Truncate the file to zero length
         with open(input_path, "w", encoding="utf-8"):
             # opening with 'w' truncates the file
             log.info("Truncating %s and setting its timestamp metadata.", input_path)
 
-        # Use the provided timestamp or default to the current UTC time
-        if timestamp is None:
-            timestamp = datetime.datetime.now(datetime.timezone.utc)
-
-        # Convert the timestamp to a Unix timestamp (seconds since epoch)
-        timestamp_epoch = timestamp.timestamp()
-
-        # Update the file's modification and access time to the specified timestamp
-        os.utime(input_path, (timestamp_epoch, timestamp_epoch))
-
-        log.info(
-            "Truncated %s and timestamp set to %s.",
-            input_path,
-            timestamp.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        )
+        if mtime_ns is not None:
+            os.utime(input_path, ns=(mtime_ns, mtime_ns))
+        else:
+            if timestamp is None:
+                timestamp = datetime.datetime.now(datetime.timezone.utc)
+            epoch = timestamp.timestamp()
+            os.utime(input_path, (epoch, epoch))
+        log.info("Truncated %s and set its timestamp.", input_path)
     except Exception as e:
         log.error("Failed to truncate %s: %s", input_path, e)
         raise
