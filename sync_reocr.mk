@@ -8,7 +8,7 @@ $(LOCAL_PATH_REOCR_INPUT).last_synced:
 	$(PYTHON) -m impresso_cookbook.s3_to_local_stamps \
 	   $(S3_PATH_REOCR_INPUT) \
 	   --local-dir $(BUILD_DIR) \
-	   --stamp-mode per-file \
+	   --stamp-mode per-file --sync-scope tree \
 	   --logfile $@.log.gz \
 	   --log-level $(LOGGING_LEVEL) \
 	&& touch $@
@@ -18,7 +18,7 @@ $(LOCAL_PATH_REOCR_INPUT)/%.last_synced:
 	$(PYTHON) -m impresso_cookbook.s3_to_local_stamps \
 	   $(S3_PATH_REOCR_INPUT)/$* \
 	   --local-dir $(BUILD_DIR) \
-	   --stamp-mode per-file \
+	   --stamp-mode per-file --sync-scope tree \
 	   --logfile $@.log.gz \
 	   --log-level $(LOGGING_LEVEL) \
 	&& touch $@
@@ -28,7 +28,7 @@ $(LOCAL_PATH_reocr_STAMPS).last_synced:
 	$(PYTHON) -m impresso_cookbook.s3_to_local_stamps \
 	   $(S3_PATH_reocr_STAMPS) \
 	   --local-dir $(BUILD_DIR) \
-	   --stamp-mode per-file \
+	   --stamp-mode per-file --sync-scope tree \
 	   --file-extensions done \
 	   --write-content \
 	   --remove-dangling-stamps \
@@ -41,7 +41,7 @@ $(LOCAL_PATH_reocr_STAMPS)/%.last_synced:
 	$(PYTHON) -m impresso_cookbook.s3_to_local_stamps \
 	   $(S3_PATH_reocr_STAMPS)/$* \
 	   --local-dir $(BUILD_DIR) \
-	   --stamp-mode per-file \
+	   --stamp-mode per-file --sync-scope tree \
 	   --file-extensions done \
 	   --write-content \
 	   --remove-dangling-stamps \
@@ -54,7 +54,7 @@ $(LOCAL_PATH_reocr_PAGES).last_synced:
 	$(PYTHON) -m impresso_cookbook.s3_to_local_stamps \
 	   $(S3_PATH_reocr_PAGES) \
 	   --local-dir $(BUILD_DIR) \
-	   --stamp-mode per-file \
+	   --stamp-mode per-file --sync-scope tree \
 	   --file-extensions json \
 	   --remove-dangling-stamps \
 	   --logfile $@.log.gz \
@@ -66,7 +66,7 @@ $(LOCAL_PATH_reocr_PAGES)/%.last_synced:
 	$(PYTHON) -m impresso_cookbook.s3_to_local_stamps \
 	   $(S3_PATH_reocr_PAGES)/$* \
 	   --local-dir $(BUILD_DIR) \
-	   --stamp-mode per-file \
+	   --stamp-mode per-file --sync-scope tree \
 	   --file-extensions json \
 	   --remove-dangling-stamps \
 	   --logfile $@.log.gz \
@@ -78,7 +78,7 @@ $(LOCAL_PATH_reocr_COLLECTED).last_synced:
 	$(PYTHON) -m impresso_cookbook.s3_to_local_stamps \
 	   $(S3_PATH_reocr_COLLECTED) \
 	   --local-dir $(BUILD_DIR) \
-	   --stamp-mode per-file \
+	   --stamp-mode per-file --sync-scope tree \
 	   --file-extensions jsonl.bz2 json done log.gz \
 	   --remove-dangling-stamps \
 	   --logfile $@.log.gz \

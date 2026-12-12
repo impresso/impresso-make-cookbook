@@ -21,7 +21,7 @@ help-sync::
 force-mediaagencies-sync:
 
 $(LOCAL_MEDIAAGENCIES_SYNC_STAMP_FILE): force-mediaagencies-sync
-	$(call sync_year_aware_per_file_stamps,$(S3_PATH_MEDIAAGENCIES),$@,)
+	$(call sync_year_aware_per_file_stamps,$(S3_PATH_MEDIAAGENCIES),$@,--protect-empty-bz2)
 
 
 # TARGET: sync-mediaagencies

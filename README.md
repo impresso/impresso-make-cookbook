@@ -365,14 +365,31 @@ Local **stamp files** mirror S3 metadata, enabling machines to independently tra
 
 Those facts are independent. For example, `GDL.1875.last_synced` may exist while `GDL-1875.jsonl.bz2` does not. That means the year-scoped S3 check completed successfully, no matching output object was found, and Make should still consider the missing output eligible for processing.
 
-**Stamp API v2 and Directory-Level Stamps:**
+**Stamp synchronization and cleanup**
 
-The cookbook uses `s3_to_local_stamps.py` with `--stamp-api v2` to create **directory-level stamps** rather than individual file stamps. This approach:
+Keep the installed cookbook Python package and Make fragments at the same revision.
+The year-aware helpers pass `--sync-scope tree` for a newspaper and
+`--sync-scope year` for one newspaper-year. The latter covers sibling files
+such as `A-1900-issues.jsonl.bz2` or the directory marker `A-1900.stamp`.
+For directory stamps use `--stamp-mode per-directory`. The latest matching
+logical timestamp determines the directory mtime. Sync prefers
+`impresso-last-ts` at its recorded precision, falling back to S3
+`LastModified` when metadata is absent.
 
-- **Groups files by directory**: Instead of creating one stamp per S3 object, v2 creates one stamp per directory (based on `--directory-level` parameter)
-- **Tracks latest modification**: Each directory stamp reflects the most recent modification time of any file within that directory
-- **Reduces filesystem overhead**: Fewer stamp files means faster Make dependency evaluation and less filesystem clutter
-- **Enables efficient synchronization**: Make can determine if an entire directory needs updating by checking a single stamp file
+New markers are zero bytes, including names ending in `.bz2` and `.gz`.
+With `--remove-dangling-stamps`, a completed listing, even an empty one,
+can prune matching zero-byte markers and exact legacy empty bzip2 streams.
+Use `--protect-empty-bz2` where empty compressed results are valid data,
+as in mediaagencies. Legacy empty gzip log markers can be refreshed when
+listed. Unlisted nonempty gzip files require review.
+
+Stamp-only sync leaves payload bytes intact. A retained file can require a
+streamed S3 read to verify identical bytes before updating its mtime.
+A conflicting file or a cleanup error stops sync without advancing the
+check marker. Inspect the reported path and move unpublished files outside
+the mirrored tree before retrying ordinary sync. Explicit `--write-content`
+still refreshes reOCR records. Separate clean and resync targets can remove
+entire local trees, so avoid using them to resolve a collision.
 
 **Stamp File Naming Convention:**
 

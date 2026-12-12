@@ -180,7 +180,7 @@ sync-langident-final:
 	   $(S3_PATH_LANGIDENT) \
 	   --local-dir $(BUILD_DIR) \
 	   --file-extensions jsonl.bz2 json \
-	   --stamp-mode per-file \
+	   --stamp-mode per-file --sync-scope tree \
 	   --remove-dangling-stamps \
 	   --logfile $(LOCAL_LANGIDENT_SYNC_STAMP_FILE).log.gz \
 	   --log-level $(LOGGING_LEVEL) \
@@ -298,7 +298,7 @@ sync-langident-stage1:
 	$(PYTHON) -m impresso_cookbook.s3_to_local_stamps \
 		$(S3_PATH_LANGIDENT_STAGE1) \
 		--local-dir $(BUILD_DIR) \
-		--stamp-mode per-file \
+		--stamp-mode per-file --sync-scope tree \
 		--file-extensions jsonl.bz2 json \
 		--remove-dangling-stamps \
 		--logfile $(LOCAL_LANGIDENT_STAGE1_SYNC_STAMP_FILE).log.gz \

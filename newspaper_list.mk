@@ -261,14 +261,14 @@ if [ -n "$(strip $(NEWSPAPER_YEAR))" ]; then \
   $(PYTHON) -m impresso_cookbook.s3_to_local_stamps \
     $(1)/$(notdir $(NEWSPAPER))-$(strip $(NEWSPAPER_YEAR)) \
     --local-dir $(BUILD_DIR) \
-    --stamp-mode per-file \
+    --stamp-mode per-file --sync-scope year \
     --logfile $(2).log.gz \
     $(3); \
 else \
   $(PYTHON) -m impresso_cookbook.s3_to_local_stamps \
     $(1) \
     --local-dir $(BUILD_DIR) \
-    --stamp-mode per-file \
+    --stamp-mode per-file --sync-scope tree \
     --logfile $(2).log.gz \
     $(3); \
 fi && \
@@ -287,14 +287,14 @@ if [ -n "$(strip $(NEWSPAPER_YEAR))" ]; then \
   $(PYTHON) -m impresso_cookbook.s3_to_local_stamps \
     $(1)/$(3)-$(strip $(NEWSPAPER_YEAR)) \
     --local-dir $(BUILD_DIR) \
-    --stamp-mode per-directory \
+    --stamp-mode per-directory --sync-scope year \
     --logfile $(2).log.gz \
     $(4); \
 else \
   $(PYTHON) -m impresso_cookbook.s3_to_local_stamps \
     $(1) \
     --local-dir $(BUILD_DIR) \
-    --stamp-mode per-directory \
+    --stamp-mode per-directory --sync-scope tree \
     --logfile $(2).log.gz \
     $(4); \
 fi && \

@@ -19,30 +19,32 @@ __license__ = "GNU GPL 3.0 or later"
 
 import argparse
 import bz2
-import datetime
 import fnmatch
+import gzip
+import io
 import logging
 import os
+import re
+import stat
 import sys
-import time
 import traceback
+from contextlib import closing
 from datetime import datetime, timedelta
-from typing import Optional, Any
+from pathlib import Path
+from typing import Any, Optional
 
 import boto3
-from botocore.exceptions import ClientError
-
 import smart_open  # type: ignore
+from botocore.exceptions import ClientError
 from dotenv import load_dotenv
 from impresso_cookbook import (
-    get_s3_client,
-    parse_s3_path,
-    get_s3_resource,
     download_with_retries,
-    upload_with_retries,
+    get_s3_client,
+    get_s3_resource,
+    parse_s3_path,
     setup_logging,
+    upload_with_retries,
 )
-
 from impresso_cookbook.common import UploadResult, upload_file_result
 
 load_dotenv()
@@ -224,6 +226,108 @@ class LocalStampCreator(object):
         # Splitting the s3-path into bucket name and prefix
         self.bucket_name, self.prefix = parse_s3_path(self.args.s3_path)
 
+        self.scope = getattr(args, "sync_scope", "prefix")
+        self.extensions = tuple(
+            "." + ext.lstrip(".") for ext in getattr(args, "file_extensions", ())
+        )
+        if self.scope == "year" and not re.search(r"-[0-9]{4}$", self.prefix):
+            raise ValueError("Year scope requires a newspaper-YYYY prefix")
+
+    def _in_scope(self, key: str, directory: bool) -> bool:
+        """Use the same boundaries for listing and local reconciliation."""
+        prefix = self.prefix.rstrip("/")
+        if self.scope == "year":
+            if directory:
+                return key.startswith(prefix + "/")
+            return (
+                key.startswith((prefix + ".", prefix + "-"))
+                and "/" not in key[len(prefix) :]
+            )
+        if self.scope == "tree":
+            return not prefix or key.startswith(prefix + "/")
+        return key.startswith(self.prefix)
+
+    def _local_path(self, key: str) -> Path:
+        """Reject unsafe components before creating, updating or pruning paths."""
+        root = Path(self.args.local_dir)
+        if not key.rstrip("/"):
+            raise ValueError("Refusing to reconcile an empty local prefix")
+        parts = key.rstrip("/").split("/")
+        if not self.args.no_bucket:
+            parts.insert(0, self.bucket_name)
+        path = root
+        for part in parts:
+            if part in ("", ".", ".."):
+                raise ValueError(f"Invalid stamp path: {key}")
+            path = path / part
+            if path.is_symlink():
+                raise OSError(f"Refusing to follow symlink: {path}")
+        return path
+
+    def _is_stamp(self, path: Path) -> bool:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            return False
+        if info.st_size == 0:
+            return True
+        # Earlier smart_open versions compressed even an empty marker.
+        return (
+            path.suffix == ".bz2"
+            and not getattr(self.args, "protect_empty_bz2", False)
+            and info.st_size == 14
+            and path.read_bytes() == bz2.compress(b"")
+        )
+
+    @staticmethod
+    def _legacy_log_marker(path: Path) -> bool:
+        """Recognize smart_open's named empty gzip stream for listed logs only."""
+        if not path.name.endswith(".log.gz") or not 20 <= path.stat().st_size <= 280:
+            return False
+        raw = path.read_bytes()
+        # The gzip header embeds its creation time separately from the file mtime.
+        buf = io.BytesIO()
+        with gzip.GzipFile(
+            filename=path.name,
+            mode="wb",
+            fileobj=buf,
+            mtime=int.from_bytes(raw[4:8], "little"),
+        ):
+            pass
+        return raw == buf.getvalue()
+
+    def _matches_remote(self, path: Path, key: str) -> bool:
+        """Verify a retained output without loading the entire object into memory."""
+        obj = self.s3_resource.Object(self.bucket_name, key)
+        with path.open("rb") as local, closing(obj.get()["Body"]) as remote:
+            while True:
+                data = local.read(1024 * 1024)
+                if not data:
+                    return not remote.read(1)
+                if remote.read(len(data)) != data:
+                    return False
+
+    def _write_marker(self, path: Path, modified: datetime, key=None) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            if not self._is_stamp(path):
+                if (
+                    key is None
+                    or not path.is_file()
+                    or path.stat().st_nlink != 1
+                    or not (
+                        self._legacy_log_marker(path) or self._matches_remote(path, key)
+                    )
+                ):
+                    raise FileExistsError(f"Refusing to replace local data: {path}")
+            if self.is_local_stamp_current(str(path), modified):
+                self.stats["files_unchanged"] += 1
+                return
+        else:
+            # Never open an existing payload for writing in stamp-only mode.
+            path.touch(exist_ok=False)
+        os.utime(path, (modified.timestamp(), modified.timestamp()))
+        self.stats["files_created"] += 1
+
     def run(self) -> None:
         """Orchestrates the stamp file creation process or uploads a file to S3."""
         if self.args.upload_file:
@@ -305,16 +409,11 @@ class LocalStampCreator(object):
             s3_key = s3_object.key
             self.stats["objects_listed"] += 1
 
-            # Skip directories and zero-size objects
-            if s3_key.endswith("/"):
-                local_dir = os.path.join(self.args.local_dir, s3_key)
-                if not os.path.exists(local_dir):
-                    os.makedirs(local_dir)
-                    logging.info("Created local directory: '%s'", local_dir)
+            if s3_key.endswith("/") or not self._in_scope(s3_key, directory=False):
                 continue
 
             # Only consider files with specified extensions
-            if not any(s3_key.endswith(ext) for ext in self.args.file_extensions):
+            if not s3_key.endswith(self.extensions):
                 log.debug(
                     "Skipping file '%s' - extension not in allowed list: %s",
                     s3_key,
@@ -375,19 +474,17 @@ class LocalStampCreator(object):
         self.stats["objects_listed"] = len(object_keys)
         if not object_keys:
             log.warning("No objects found for prefix '%s'.", prefix)
-            return
 
         # Dictionary to map directories to their latest LastModified timestamp
         dir_to_latest_ts: dict = {}
-        local_stamp_path = ""  # Initialize local stamp path
 
         # Iterate over all object keys to find the latest LastModified timestamp
         # for each directory
         for key in object_keys:
-            if key.endswith("/"):
+            if key.endswith("/") or not self._in_scope(key, directory=True):
                 continue
             # Only consider files with specified extensions
-            if not any(key.endswith(ext) for ext in self.args.file_extensions):
+            if not key.endswith(self.extensions):
                 log.debug(
                     "Skipping file '%s' - extension not in allowed list: %s",
                     key,
@@ -410,6 +507,10 @@ class LocalStampCreator(object):
                 )
                 continue
             directory = "/".join(parts[: -self.args.directory_level])
+            if self.scope == "year" and directory != prefix:
+                continue
+            if self.scope == "tree" and not self._in_scope(directory, directory=True):
+                continue
 
             # Update the latest timestamp for the directory
             existing = dir_to_latest_ts.get(directory)
@@ -418,46 +519,9 @@ class LocalStampCreator(object):
 
         # Create stamp files for directories (always with .stamp suffix)
         for directory, latest_ts in dir_to_latest_ts.items():
-            # Construct the local stamp file path
-            logging.info(
-                "Creating stamp file for directory: '%s' bucket %s ",
-                directory,
-                bucket_name,
-            )
-
-            if not self.args.no_bucket:
-                local_stamp_path = os.path.join(bucket_name, directory)
-            else:
-                local_stamp_path = directory
-            local_stamp_path = os.path.join(self.args.local_dir, local_stamp_path)
-            # Always append .stamp for directory stamps
-            local_stamp_path += ".stamp"
-
-            # Ensure the parent directory exists
-            os.makedirs(os.path.dirname(local_stamp_path), exist_ok=True)
-
-            if self.is_local_stamp_current(local_stamp_path, latest_ts):
-                self.stats["files_unchanged"] += 1
-                log.debug(
-                    "Stamp file '%s' already current with timestamp %s.",
-                    local_stamp_path,
-                    latest_ts.isoformat(),
-                )
-                expected_stamp_files.add(local_stamp_path)
-                continue
-
-            # Create or update the stamp file
-            with open(local_stamp_path, "w", encoding="utf-8") as f:
-                f.write("")  # Empty content for the stamp file
-
-            # Set the timestamp of the stamp file
-            os.utime(local_stamp_path, (latest_ts.timestamp(), latest_ts.timestamp()))
-            log.info(
-                "Created stamp file '%s' with timestamp %s.",
-                local_stamp_path,
-                latest_ts.isoformat(),
-            )
-            expected_stamp_files.add(local_stamp_path)
+            path = self._local_path(directory + ".stamp")
+            self._write_marker(path, latest_ts)
+            expected_stamp_files.add(str(path))
 
         # Remove dangling local stamp files if requested
         if self.args.remove_dangling_stamps:
@@ -501,37 +565,19 @@ class LocalStampCreator(object):
             str: The local file path of the created stamp file.
         """
 
-        local_file_path = s3_key.replace("/", os.sep)
-        # include  bucket name in local file path depending on the --no-bucket flag
-        if not self.args.no_bucket:
-            local_file_path = os.path.join(self.bucket_name, local_file_path)
-
-        # Adjust the file path to include the local directory
-        local_file_path = os.path.join(self.args.local_dir, local_file_path)
-        # In per-file mode, stamps always match S3 filenames exactly (no suffix)
-        # Content is only written if explicitly requested
-
-        os.makedirs(os.path.dirname(local_file_path), exist_ok=True)
-
-        if content is None and self.is_local_stamp_current(local_file_path, last_modified):
-            self.stats["files_unchanged"] += 1
-            log.debug(
-                "Stamp file '%s' already current with timestamp %s.",
-                local_file_path,
-                last_modified.isoformat(),
-            )
-            return local_file_path
-
-        with smart_open.open(local_file_path, "w", encoding="utf-8") as f:
-            f.write(content if content is not None else "")
-
-        os.utime(
-            local_file_path, (last_modified.timestamp(), last_modified.timestamp())
-        )
-
-        self.stats["files_created"] += 1
-        log.info(f"'{local_file_path}' created. Last modification: {last_modified}")
-        return local_file_path
+        path = self._local_path(s3_key)
+        if content is None:
+            self._write_marker(path, last_modified, s3_key)
+        else:
+            # reOCR explicitly mirrors the contents of .done files.
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.exists() and (not path.is_file() or path.stat().st_nlink != 1):
+                raise FileExistsError(f"Refusing to replace shared local data: {path}")
+            with smart_open.open(str(path), "w", encoding="utf-8") as stream:
+                stream.write(content)
+            os.utime(path, (last_modified.timestamp(), last_modified.timestamp()))
+            self.stats["files_created"] += 1
+        return str(path)
 
     @staticmethod
     def is_local_stamp_current(local_file_path: str, expected_mtime: datetime) -> bool:
@@ -539,7 +585,9 @@ class LocalStampCreator(object):
         if not os.path.exists(local_file_path):
             return False
 
-        return abs(os.path.getmtime(local_file_path) - expected_mtime.timestamp()) < 0.001
+        return (
+            abs(os.path.getmtime(local_file_path) - expected_mtime.timestamp()) < 0.001
+        )
 
     def remove_dangling_stamps(
         self, expected_stamp_files: set[str], use_exact_names: bool = True
@@ -552,124 +600,42 @@ class LocalStampCreator(object):
             use_exact_names: If True, stamps match S3 names exactly.
                 If False, stamps have .stamp suffix (directory mode).
         """
-        log.info(
-            "Checking for dangling stamp files. Expected files from S3: %d",
-            len(expected_stamp_files),
-        )
-        # Determine the local prefix and base directory to scan.
-        if not self.args.no_bucket:
-            local_prefix_path = os.path.join(
-                self.args.local_dir, self.bucket_name, self.prefix
-            )
-        else:
-            local_prefix_path = os.path.join(self.args.local_dir, self.prefix)
-
-        if use_exact_names or os.path.isdir(local_prefix_path):
-            base_dir = local_prefix_path
-        else:
-            # Directory stamps are created as PREFIX.stamp. For a narrowed sync
-            # prefix such as pages/NEWSPAPER-1850, the stamp is a sibling of the
-            # non-existent local directory, so cleanup must scan the parent but
-            # still filter candidates by local_prefix_path below.
-            base_dir = os.path.dirname(local_prefix_path)
-
-        log.info("Scanning base directory: '%s'", base_dir)
-
-        if not os.path.exists(base_dir):
-            log.debug(
-                "Base directory '%s' does not exist, nothing to clean up.", base_dir
-            )
+        prefix = self._local_path(self.prefix)
+        base = prefix.parent if self.scope == "year" else prefix
+        if not base.exists():
             return
+        if not base.is_dir():
+            raise NotADirectoryError(str(base))
 
-        # Walk through the local directory and find all stamp files
-        for root, dirs, files in os.walk(base_dir):
-            for filename in files:
-                file_path = os.path.join(root, filename)
+        def propagate(error):
+            raise error
 
-                if not use_exact_names and not file_path.startswith(local_prefix_path):
+        for root, dirs, files in os.walk(base, onerror=propagate):
+            if self.scope == "year":
+                dirs.clear()
+            for name in files:
+                path = Path(root) / name
+                if path.is_symlink() or str(path) in expected_stamp_files:
+                    continue
+                if use_exact_names:
+                    if not name.endswith(self.extensions):
+                        continue
+                    if self.scope == "year":
+                        key = str(Path(self.prefix).with_name(name))
+                        if not self._in_scope(key, directory=False):
+                            continue
+                elif not name.endswith(".stamp") or (
+                    self.scope == "year" and name != prefix.name + ".stamp"
+                ):
                     continue
 
-                # Determine base filename based on stamp mode
-                if use_exact_names:
-                    # Per-file mode: stamps match S3 filenames exactly
-                    base_filename = filename
-                else:
-                    # Per-directory mode: stamps have .stamp suffix
-                    if not filename.endswith(".stamp"):
-                        continue
-                    base_filename = filename[:-6]  # Remove .stamp
-
-                # Check if base filename matches any of the configured extensions
-                # For directory stamps, we skip this check since directory stamps
-                # don't correspond 1:1 with file extensions
-                if use_exact_names:
-                    matches_extension = any(
-                        base_filename.endswith(ext) for ext in self.args.file_extensions
+                if not self._is_stamp(path):
+                    raise FileExistsError(
+                        f"Refusing to remove unlisted local data: {path}"
                     )
-                    if not matches_extension:
-                        log.debug(
-                            "Skipping '%s' - doesn't match file extensions: %s",
-                            file_path,
-                            self.args.file_extensions,
-                        )
-                        continue
-
-                # Check if file is truly a stamp (empty file)
-                # 0 bytes = truly empty, 14 bytes = empty bz2 file signature
-                try:
-                    file_size = os.path.getsize(file_path)
-                    is_stamp = file_size == 0 or (
-                        file_path.endswith(".bz2") and file_size == 14
-                    )
-                    if not is_stamp:
-                        # If file should be in expected set but isn't a stamp,
-                        # it's likely leftover from --write-content or other source
-                        # If it's also not in expected_stamp_files, remove it
-                        if file_path not in expected_stamp_files:
-                            log.warning(
-                                "Removing non-stamp file '%s' (size: %d bytes) - "
-                                "not in S3 expected set. Likely leftover from "
-                                "previous sync with --write-content.",
-                                file_path,
-                                file_size,
-                            )
-                            try:
-                                os.remove(file_path)
-                                self.stats["files_removed"] += 1
-                                continue
-                            except OSError as e:
-                                log.error(
-                                    "Failed to remove non-stamp file '%s': %s",
-                                    file_path,
-                                    e,
-                                )
-                        else:
-                            log.debug(
-                                "Skipping '%s' - not a stamp file (size: %d bytes, "
-                                "expected 0 or 14 for .bz2) but is in expected set",
-                                file_path,
-                                file_size,
-                            )
-                        continue
-                except OSError as e:
-                    log.warning("Error checking file size for '%s': %s", file_path, e)
-                    continue
-
-                # If this stamp file is not in the expected set, remove it
-                if file_path not in expected_stamp_files:
-                    try:
-                        os.remove(file_path)
-                        self.stats["files_removed"] += 1
-                        log.info(
-                            "Removed dangling stamp file: '%s' (no longer in S3)",
-                            file_path,
-                        )
-                    except OSError as e:
-                        log.error(
-                            "Failed to remove dangling stamp file '%s': %s",
-                            file_path,
-                            e,
-                        )
+                os.remove(path)
+                self.stats["files_removed"] += 1
+                log.info("Removed dangling stamp file: %s", path)
 
 
 def check_wip_file(s3_client, s3_path, max_age_hours):
@@ -876,6 +842,17 @@ if __name__ == "__main__":
         action="store_true",
     )
     parser.add_argument(
+        "--sync-scope",
+        choices=["prefix", "tree", "year"],
+        default="prefix",
+        help="Match a raw S3 prefix, a directory tree, or one newspaper-YYYY scope.",
+    )
+    parser.add_argument(
+        "--protect-empty-bz2",
+        action="store_true",
+        help="Treat legacy empty bzip2 streams as retained outputs, never as stamps.",
+    )
+    parser.add_argument(
         "--stamp-mode",
         default="per-file",
         choices=["per-file", "per-directory"],
@@ -934,8 +911,8 @@ if __name__ == "__main__":
         action="store_true",
         help=(
             "Remove local stamp files that no longer have corresponding objects "
-            "in S3. Only removes empty (0 bytes) stamp files matching configured "
-            "file extensions."
+            "in S3. Only removes zero-byte markers and legacy empty "
+            "bzip2 markers matching configured extensions."
         ),
     )
     arguments = parser.parse_args()
