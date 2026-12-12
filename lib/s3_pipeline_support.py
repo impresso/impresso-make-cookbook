@@ -12,6 +12,7 @@ import os
 import socket
 from datetime import datetime, timezone
 from typing import Any, Optional
+from urllib.parse import urlparse
 from uuid import uuid4
 
 from botocore.exceptions import ClientError
@@ -30,7 +31,16 @@ load_dotenv()
 
 def build_s3_client() -> Any:
     """Return the configured S3 client."""
-    return get_s3_client()
+    # A replayed DELETE could remove a newer owner's lock after a lost response.
+    return get_s3_client(single_attempt=True)
+
+
+def match_etag(client, etag):
+    """SWITCH returns quoted ETags but only accepts bare tags for PUT If-Match."""
+    endpoint = getattr(getattr(client, "meta", None), "endpoint_url", "")
+    if (urlparse(endpoint).hostname or "").endswith(".cloud.switch.ch"):
+        return etag.strip('"')
+    return etag
 
 
 def warn_skipped_build_attempt(
@@ -108,7 +118,7 @@ def _put(client, target, info, etag=None):
             Key=key,
             Body=json.dumps(body).encode(),
             ContentType="application/json",
-            **({"IfMatch": etag} if etag else {"IfNoneMatch": "*"}),
+            **({"IfMatch": match_etag(client, etag)} if etag else {"IfNoneMatch": "*"}),
         )
     except ClientError as exc:
         if _code(exc) in CONFLICT:
@@ -226,12 +236,25 @@ def release_wip_lock(s3_client: Any, s3_path: str, *, lock_id: str) -> int:
         snapshot = _read(s3_client, s3_path)
         if not snapshot:
             return EXIT_OK
-        _, etag, _ = _owned(snapshot, s3_path, lock_id)
+        info, etag, _ = _owned(snapshot, s3_path, lock_id)
+        if info.get("phase") not in {"processing", "publishing"}:
+            raise OwnershipLost(
+                f"Release already in progress or unknown phase for {s3_path}"
+            )
+        retries = getattr(
+            getattr(getattr(s3_client, "meta", None), "config", None), "retries", {}
+        )
+        if retries.get("total_max_attempts", 1) != 1:
+            raise ValueError(
+                "WIP release requires a single-attempt client from build_s3_client()"
+            )
+        # SWITCH ignores DELETE If-Match. Only the winner of this conditional
+        # transition may delete, and nobody may replace a releasing marker.
         try:
-            s3_client.delete_object(Bucket=bucket, Key=key, IfMatch=etag)
-            log.info("Released %s.wip id=%s", s3_path, lock_id)
-            return EXIT_OK
-        except ClientError as exc:
-            if _code(exc) not in CONFLICT:
-                raise
-    raise OwnershipLost(f"Could not release {s3_path}")
+            _put(s3_client, s3_path, dict(info, phase="releasing"), etag)
+        except OwnershipLost:
+            continue
+        s3_client.delete_object(Bucket=bucket, Key=key)
+        log.info("Released %s.wip id=%s", s3_path, lock_id)
+        return EXIT_OK
+    raise OwnershipLost(f"Could not reserve release for {s3_path}")

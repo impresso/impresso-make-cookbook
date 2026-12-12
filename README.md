@@ -518,7 +518,7 @@ for longer than the timeout while renewals continue.
 | Consolidated canonical issues, content item classification, NEL, news agencies, bbox QA, template | 24 hours |
 
 Only a processing lock older than both the original and requesting workers’
-timeouts can be replaced automatically. Publication and legacy locks require
+timeouts can be replaced automatically. Publication, release and legacy locks require
 review if a worker stops. A timeout must be a positive number of hours.
 Allow for scheduling and S3 delays when choosing a timeout.
 
@@ -568,7 +568,7 @@ and removes one uniquely named temporary object.
 ```
 
 Stop rollout if the endpoint rejects or ignores the conditions. The protocol
-requires atomic conditional creation, replacement and deletion. Avoid mixing
+requires atomic conditional creation and replacement, plus ordinary deletion. Avoid mixing
 WIP-disabled writers with locked jobs on the same targets.
 
 For custom recipes, capture the output of `$(PYTHON) -m impresso_cookbook.manage_s3_wip acquire --watch-pid $$$$ --s3-target ...`
@@ -584,12 +584,20 @@ The publication phase covers the entire batch including logs and metadata.
 A missed heartbeat can cause duplicate computation, but a replaced worker
 cannot enter publication. Readiness checks never remove a marker.
 
+On SWITCH, conditional PUT requires bare ETags and DELETE ignores If-Match.
+The owner first reserves the `releasing` phase with a conditional PUT, then
+sends a single DELETE with SDK retries disabled. A worker cannot take over
+this phase or replay the delete. Direct Python callers should obtain the
+lock client with `s3_pipeline_support.build_s3_client()`.
+
 If a worker crashes while publishing, inspect the output, logs and metadata,
 and confirm that the worker and uploader have stopped. The age reported by
 a completeness audit alone does not establish that a lock can be removed.
 After reconciliation, release the observed lock using its ID from the WIP
-JSON or acquisition log. Legacy markers without an ID require manual review
-with all writers stopped.
+JSON or acquisition log. Use this command only for processing or publishing
+locks. For a stranded `releasing` marker, stop all writers and confirm the
+original delete is no longer in flight before manual cleanup. Legacy markers
+without an ID also require manual review with all writers stopped.
 
 ```sh
 .venv/bin/python -m impresso_cookbook.manage_s3_wip release --s3-target "$S3_TARGET" --lock-id "$LOCK_ID"

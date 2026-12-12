@@ -82,12 +82,15 @@ def _s3_config(**kwargs: Any) -> Config:
     )
 
 
-def get_s3_client(max_pool_connections: Optional[int] = None) -> Any:  # "boto3.client":
+def get_s3_client(
+    max_pool_connections: Optional[int] = None, *, single_attempt: bool = False
+) -> Any:
     """Returns a boto3.client object for interacting with S3.
 
     Args:
         max_pool_connections (Optional[int]): Maximum number of connections in the pool.
             Useful for multithreaded operations (defaults to botocore's default of 10).
+        single_attempt: Disable SDK retries for non-repeatable WIP operations.
 
     Returns:
         boto3.client: A boto3.client object for interacting with S3.
@@ -98,11 +101,12 @@ def get_s3_client(max_pool_connections: Optional[int] = None) -> Any:  # "boto3.
         aws_secret_access_key=os.getenv("SE_SECRET_KEY"),
     )
 
-    client_config = (
-        _s3_config(max_pool_connections=max_pool_connections)
-        if max_pool_connections
-        else _s3_config()
-    )
+    options = {}
+    if max_pool_connections:
+        options["max_pool_connections"] = max_pool_connections
+    if single_attempt:
+        options["retries"] = {"total_max_attempts": 1}
+    client_config = _s3_config(**options)
     return boto3.client(
         "s3",
         endpoint_url=os.getenv("SE_HOST_URL", "https://os.zhdk.cloud.switch.ch/"),

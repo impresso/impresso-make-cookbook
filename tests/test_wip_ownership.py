@@ -268,3 +268,48 @@ def test_ready_never_removes_publication(store, monkeypatch):
     assert result.value.code == 3 and store.owner == "A"
     wip.release_wip_lock(store, TARGET, lock_id="A")
     cli.main()
+
+
+def test_switch_requires_bare_match_and_ignores_delete_condition(store):
+    from impresso_cookbook.manage_s3_wip import probe_conditions
+
+    store.meta = SimpleNamespace(endpoint_url="https://os.zhdk.cloud.switch.ch/")
+    put = store.put_object
+    delete = store.delete_object
+
+    def switch_put(IfMatch=None, **kwargs):
+        if IfMatch is not None:
+            assert '"' not in IfMatch
+            IfMatch = f'"{IfMatch}"'
+        return put(IfMatch=IfMatch, **kwargs)
+
+    store.put_object = switch_put
+    probe_conditions(store, "s3://bucket/probes")
+    store.acquire("A")
+
+    def switch_delete(**kwargs):
+        assert "IfMatch" not in kwargs
+        store.expire()
+        assert store.acquire("B", force=True) == 3
+        with pytest.raises(wip.OwnershipLost):
+            wip.release_wip_lock(store, TARGET, lock_id="A")
+        delete(**kwargs)
+        assert store.acquire("B") == 0
+        raise TimeoutError("lost response")
+
+    store.delete_object = switch_delete
+    with pytest.raises(TimeoutError):
+        wip.release_wip_lock(store, TARGET, lock_id="A")
+    with pytest.raises(wip.OwnershipLost):
+        wip.release_wip_lock(store, TARGET, lock_id="A")
+    assert store.owner == "B"
+
+
+def test_release_rejects_retrying_client(store):
+    store.acquire("A")
+    store.meta = SimpleNamespace(
+        config=SimpleNamespace(retries={"total_max_attempts": 3})
+    )
+    with pytest.raises(ValueError, match="single-attempt"):
+        wip.release_wip_lock(store, TARGET, lock_id="A")
+    assert store.owner == "A"

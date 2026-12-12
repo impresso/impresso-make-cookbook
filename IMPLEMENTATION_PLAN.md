@@ -2,9 +2,9 @@
 
 ## Current status
 
-Phases 1–4 are implemented. The remaining release checks are the
-[S3 conditional request probe](README.md#rolling-out-ownership-checks)
-and a single newspaper-year trial in a consuming repository. Keep the
+Phases 1–4 are implemented. The [S3 conditional request probe](README.md#rolling-out-ownership-checks)
+and a synthetic year-scoped upload and sync passed on SWITCH. Run a small
+real newspaper-year trial before expanding a production rollout. Keep the
 worker versions synchronized during rollout. Phase 5 remains proposed.
 
 | Phase | Commit | Regression coverage |
@@ -69,7 +69,7 @@ Files — [s3_pipeline_support.py](lib/s3_pipeline_support.py), [manage_s3_wip.p
 
 1. Model two workers with a deterministic fake S3 client. Interleave stale observation, replacement, delayed release, simultaneous acquire and completion between output check and acquisition. Include permission errors and forced rebuilds.
 2. Give each acquisition a unique ID in the body. Pass the acquired ID to publication and release through the recipe shell’s exported `IMPRESSO_WIP_ID`. Recheck output after acquisition unless forced. Preserve acquire statuses 0, 2 and 3. Use unique temporary upload keys per attempt in [common.py](lib/common.py).
-3. Require server-enforced matching of the observed object version or ETag for stale takeover and release. A read followed by unconditional deletion is still racy. Verify endpoint behavior on disposable keys in a dedicated test prefix before rollout. If the probe fails, stop the distributed rollout. The cookbook does not provide an unconditional fallback.
+3. Require an ETag-matched PUT for takeover and for entering the exclusive release phase. SWITCH ignores conditional deletion. Permit only the winner to delete once, without SDK retries. Verify endpoint behavior on disposable keys in a dedicated test prefix before rollout. If the probe fails, stop the distributed rollout. The cookbook does not provide an unconditional fallback.
 4. Assess jobs longer than the configured maximum age. Renew leases or disable automatic expiry for those stages. Check ownership before publication. Conditional lock deletion alone cannot prevent a stale writer publishing after takeover. Require a storage-enforced publication guard or exclude overlapping takeover during publication.
 5. Migrate legacy aggregator calls and all release branches, including failure paths. Drain old workers before enabling takeover. Avoid mixed clients capable of unconditional deletion. Test that worker A cannot release B's lock or overwrite B's output after replacement.
 
@@ -91,7 +91,7 @@ The test fixture imports the checkout directly.
 git diff --check
 ```
 
-At `ae6a042`, the offline suite passed 102 tests and 129 subtests in a temporary
+The initial ownership implementation passed 102 tests and 129 subtests in a temporary
 topics parent layout with the pinned S3 libraries. A standalone checkout skips
 the optional parent test. These tests do not establish endpoint compatibility.
 

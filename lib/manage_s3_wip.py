@@ -18,6 +18,7 @@ from .s3_pipeline_support import (
     acquire_wip_lock,
     build_s3_client,
     is_target_ready,
+    match_etag,
     release_wip_lock,
     warn_skipped_build_attempt,
 )
@@ -33,13 +34,17 @@ def probe_conditions(client, prefix):
     print(f"Testing conditional requests on {log_path}", flush=True)
     first = client.put_object(**obj, Body=b"first", IfNoneMatch="*")["ETag"]
     try:
-        second = client.put_object(**obj, Body=b"second", IfMatch=first)["ETag"]
+        second = client.put_object(
+            **obj, Body=b"second", IfMatch=match_etag(client, first)
+        )["ETag"]
         if first == second:
             raise RuntimeError("WIP updates require changing ETags")
         for operation, options in [
             (client.put_object, {"IfNoneMatch": "*", "Body": b"unexpected"}),
-            (client.put_object, {"IfMatch": first, "Body": b"unexpected"}),
-            (client.delete_object, {"IfMatch": first}),
+            (
+                client.put_object,
+                {"IfMatch": match_etag(client, first), "Body": b"unexpected"},
+            ),
         ]:
             try:
                 operation(**obj, **options)
@@ -53,7 +58,7 @@ def probe_conditions(client, prefix):
                 raise RuntimeError(f"Endpoint ignored a condition on {log_path}")
         if client.get_object(**obj)["Body"].read() != b"second":
             raise RuntimeError("Conditional requests changed protected content")
-        client.delete_object(**obj, IfMatch=second)
+        client.delete_object(**obj)
         try:
             client.head_object(**obj)
         except ClientError as exc:
@@ -64,12 +69,12 @@ def probe_conditions(client, prefix):
             }:
                 raise
         else:
-            raise RuntimeError("Conditional delete failed")
+            raise RuntimeError("Probe cleanup failed")
     except Exception:
         # Only the UUID-scoped probe key we just created is disposable.
         client.delete_object(**obj)
         raise
-    print("Conditional create, replacement and deletion checks passed.")
+    print("Conditional create, replacement and single-delete cleanup checks passed.")
 
 
 def main() -> None:
