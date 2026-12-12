@@ -49,13 +49,8 @@ File Pairing and Dependency Logic:
 The upload process intelligently pairs content files with their log files to ensure
 consistency. Files are processed sequentially, with special handling for related pairs:
 
-1. Content File Detection: A file is considered a content file if the NEXT file in the
-   argument list starts with its name and ends with .log.gz
-   Example: file.jsonl.bz2 is paired with file.jsonl.bz2.log.gz
-
-2. Log File Detection: A file ending in .log.gz is considered a log file if the PREVIOUS
-   file in the list is its corresponding content file (log filename starts with content
-   filename, and previous file is not itself a .log.gz)
+1. Pair adjacent content and log arguments by exact path.
+2. Both file.jsonl.bz2.log.gz and file.log.gz can accompany file.jsonl.bz2.
 
 3. Dependency-Based Upload Rules:
    a) If a content file is uploaded, its log file is ALWAYS uploaded regardless of
@@ -117,6 +112,8 @@ import os
 import sys
 import time
 import traceback
+import tempfile
+import shutil
 import socket
 import json
 import getpass
@@ -136,6 +133,29 @@ from impresso_cookbook import (
 log = logging.getLogger(__name__)
 
 load_dotenv()
+
+
+def is_paired_log(content: str, candidate: str) -> bool:
+    if content.endswith(".log.gz"):
+        return False
+    return candidate == content + ".log.gz" or (
+        content.endswith(".jsonl.bz2")
+        and candidate == content[:-len(".jsonl.bz2")] + ".log.gz"
+    )
+
+
+def preserve_failed_upload(local_path: str, s3_path: str) -> None:
+    """Save a retry copy before recipe cleanup or .DELETE_ON_ERROR runs."""
+    root = os.environ.get("UPLOAD_RECOVERY_DIR")
+    if not root or not os.path.isfile(local_path) or os.path.islink(local_path):
+        return
+    try:
+        os.makedirs(root, exist_ok=True)
+        directory = tempfile.mkdtemp(prefix="upload-", dir=root)
+        saved = shutil.copy2(local_path, directory)
+        log.error("Recovery copy for %s saved at %s", s3_path, saved)
+    except OSError as exc:
+        log.error("Could not preserve %s for recovery: %s", local_path, exc)
 
 
 def main():
@@ -405,7 +425,17 @@ def main():
 
     log.info("Arguments: %s", args)
 
+    file_pairs = list(zip(args.files[::2], args.files[1::2]))
+    pair_idx = 0
     try:
+        # Validate the entire request before publishing any part of it.
+        for local_path, s3_path in file_pairs:
+            parse_s3_path(s3_path)
+            if local_path.endswith(tuple(args.forbid_extensions)):
+                raise ValueError(f"Forbidden stamp or sync marker: {local_path}")
+            if not os.path.isfile(local_path) or not os.path.getsize(local_path):
+                raise ValueError(f"Missing or empty upload file: {local_path}")
+
         s3_client = get_s3_client()
         # Create WIP files if requested (only when NOT doing existence check)
         if args.create_wip and args.files and not args.s3_file_exists:
@@ -425,9 +455,6 @@ def main():
                 "pid": os.getpid(),
                 "files": args.files,
             }
-            file_pairs = [
-                (args.files[i], args.files[i + 1]) for i in range(0, len(args.files), 2)
-            ]
             for local_path, s3_path in file_pairs:
                 if local_path.endswith((".txt.gz", ".jsonl.bz2", ".json.bz2")):
                     wip_path = s3_path + ".wip"
@@ -449,9 +476,6 @@ def main():
                         )
                     except Exception as e:
                         log.error("Failed to create WIP file %s: %s", wip_path, e)
-        file_pairs = [
-            (args.files[i], args.files[i + 1]) for i in range(0, len(args.files), 2)
-        ]
         log.info("Uploading %d file pair(s) to S3", len(file_pairs))
         # Track successfully uploaded files for timestamp setting
         uploaded_files = []
@@ -471,54 +495,19 @@ def main():
         # Track which content files were uploaded to force upload their log files
         uploaded_content_files = set()
 
-        pair_idx = 0
         while pair_idx < len(file_pairs):
             local_path, s3_path = file_pairs[pair_idx]
 
             # Determine if this is a content file (should have a log pair after it)
             is_content_file = (
                 pair_idx + 1 < len(file_pairs)
-                and file_pairs[pair_idx + 1][0].startswith(local_path)
-                and file_pairs[pair_idx + 1][0].endswith(".log.gz")
+                and is_paired_log(local_path, file_pairs[pair_idx + 1][0])
             )
-
-            # Determine if this is a log file for a content file
             is_log_file = local_path.endswith(".log.gz")
             corresponding_content_file = None
-            if is_log_file:
-                # Check if previous file was the corresponding content file
-                if pair_idx > 0:
-                    prev_local, prev_s3 = file_pairs[pair_idx - 1]
-                    is_prev_content = not prev_local.endswith(".log.gz")
-                    if local_path.startswith(prev_local) and is_prev_content:
-                        corresponding_content_file = prev_local
+            if pair_idx and is_paired_log(file_pairs[pair_idx - 1][0], local_path):
+                corresponding_content_file = file_pairs[pair_idx - 1][0]
 
-            # Check for forbidden file extensions (stamp files, sync markers)
-            if any(local_path.endswith(ext) for ext in args.forbid_extensions):
-                log.error(
-                    "FATAL: Attempted to upload forbidden file type: %s "
-                    "(matches forbidden extensions: %s). "
-                    "Stamp files and sync markers should never be uploaded to S3.",
-                    local_path,
-                    args.forbid_extensions,
-                )
-                sys.exit(1)
-
-            # Check file existence and size before upload
-            if not os.path.exists(local_path):
-                log.error(
-                    "FATAL: File not found: %s. Cannot proceed with upload.",
-                    local_path,
-                )
-                sys.exit(1)
-            if os.path.getsize(local_path) == 0:
-                log.error(
-                    "FATAL: File is empty (0 bytes): %s. "
-                    "Empty files indicate a processing failure and should not be "
-                    "uploaded.",
-                    local_path,
-                )
-                sys.exit(1)
             log.info("Uploading file: %s to %s", local_path, s3_path)
 
             # Check if file exists if not force_overwrite
@@ -655,17 +644,23 @@ def main():
                 continue
 
             # Use upload_with_retries for robust uploads
-            uploaded = upload_with_retries(
-                s3_client,
-                local_path,
-                s3_path,
-            )
+            try:
+                uploaded = upload_with_retries(s3_client, local_path, s3_path)
+            except Exception:
+                log.exception("Transfer failed for %s", s3_path)
+                uploaded = False
             if not uploaded:
                 log.error(
                     f"Upload failed for {local_path} to {s3_path}. Skipping"
                     " further actions for this file."
                 )
                 stats["failed"].append((local_path, s3_path))
+                preserve_failed_upload(local_path, s3_path)
+                if corresponding_content_file in uploaded_content_files:
+                    log.error(
+                        "Content %s was uploaded but its log %s failed. "
+                        "Retry the log separately.", file_pairs[pair_idx - 1][1], s3_path
+                    )
                 # If content file upload fails, skip its log file too
                 if is_content_file:
                     log_local, log_s3 = file_pairs[pair_idx + 1]
@@ -673,6 +668,7 @@ def main():
                         "Skipping log file %s (content file upload failed)", log_s3
                     )
                     stats["skipped_paired"].append((log_local, log_s3))
+                    preserve_failed_upload(log_local, log_s3)
                     pair_idx += 2
                 else:
                     pair_idx += 1
@@ -858,7 +854,12 @@ def main():
                 log.info("Timestamp setting completed")
             else:
                 log.info("No files were uploaded, skipping timestamp setting")
+        if stats["failed"]:
+            sys.exit(1)
     except Exception as e:
+        for local_path, s3_path in file_pairs[pair_idx:]:
+            if not local_path.endswith(tuple(args.forbid_extensions)):
+                preserve_failed_upload(local_path, s3_path)
         log.error("An error occurred: %s", e)
         log.error("Traceback: %s", traceback.format_exc())
         sys.exit(1)

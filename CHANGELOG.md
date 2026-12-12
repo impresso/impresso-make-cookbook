@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Failed transfers now exit 1 in both upload CLIs. Make requests recovery copies under `$(BUILD_DIR)/recovery`. Topics preflight stops on lookup errors when WIP is off.
+
 ## [2.0.0] - 2026-11-13
 
 ### Breaking changes

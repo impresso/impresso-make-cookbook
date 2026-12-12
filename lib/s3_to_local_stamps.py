@@ -37,12 +37,13 @@ from dotenv import load_dotenv
 from impresso_cookbook import (
     get_s3_client,
     parse_s3_path,
-    upload_file_to_s3,
     get_s3_resource,
     download_with_retries,
     upload_with_retries,
     setup_logging,
 )
+
+from impresso_cookbook.common import UploadResult, upload_file_result
 
 load_dotenv()
 log = logging.getLogger(__name__)
@@ -232,13 +233,13 @@ class LocalStampCreator(object):
                     " destination."
                 )
                 sys.exit(1)
-            upload_file_to_s3(
+            result = upload_file_result(
                 get_s3_client(),
                 self.args.upload_file,
                 self.args.s3_path,
                 self.args.force_overwrite,
             )
-            sys.exit(0)
+            sys.exit(1 if result is UploadResult.FAILED else 0)
         elif self.args.list_files:
             bucket = self.s3_resource.Bucket(self.bucket_name)
             glob = self.args.list_files_glob or None

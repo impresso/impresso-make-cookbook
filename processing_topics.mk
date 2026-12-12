@@ -171,10 +171,10 @@ $(LOCAL_PATH_TOPICS)/%.jsonl.bz2: $(LOCAL_PATH_LINGPROC)/%.jsonl.bz2
 	      case $$status in 0) ;; 2|3) exit 0 ;; *) exit $$status ;; esac ; \
 	    elif [ -n "$(TOPICS_SKIP_IF_OUTPUT_EXISTS_OPTION)" ] && [ -z "$(TOPICS_EFFECTIVE_FORCE_OVERWRITE_OPTION)" ] ; then \
 	      $(PYTHON) -m impresso_cookbook.local_to_s3 \
-	        --s3-file-exists $(call LocalToS3,$@) \
+	        --s3-file-exists $(call LocalToS3,$@) --exit-2-if-exists \
 	        --log-level $(TOPICS_LOGGING_LEVEL) ; \
 	      status=$$? ; \
-	      case $$status in 0) exit 0 ;; 1) ;; *) exit $$status ;; esac ; \
+	      case $$status in 0) ;; 2) exit 0 ;; *) exit $$status ;; esac ; \
 	    fi ; \
 	  fi ; \
 		  $(if $(TOPICS_MALLET_HOME),MALLET_HOME=$(TOPICS_MALLET_HOME),) \

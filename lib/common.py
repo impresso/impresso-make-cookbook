@@ -5,6 +5,7 @@ operations that work seamlessly with both local files and S3 objects using smart
 """
 
 import datetime
+from enum import Enum
 import hashlib
 import json
 import logging
@@ -173,23 +174,25 @@ def s3_file_exists(s3_client, bucket_or_path: str, key: Optional[str] = None) ->
             raise
 
 
+class UploadResult(Enum):
+    UPLOADED = "uploaded"
+    SKIPPED = "skipped"
+    FAILED = "failed"
+
+
 def upload_file_to_s3(
     s3_client, local_file_path: str, s3_path: str, force_overwrite: bool = False
 ) -> bool:
-    """Uploads a local file to an S3 bucket and verifies the upload.
+    """Preserve the public API, returning True only for a verified transfer."""
+    return upload_file_result(
+        s3_client, local_file_path, s3_path, force_overwrite
+    ) is UploadResult.UPLOADED
 
-    Uses the same reliable upload pattern as s3_to_local_stamps.py with
-    s3_client.upload_file() for compatibility with OpenStack Swift S3 endpoints.
 
-    Args:
-        s3_client: The boto3 S3 client.
-        local_file_path (str): The path to the local file to upload.
-        s3_path (str): The destination S3 path.
-        force_overwrite (bool): Whether to overwrite the file on S3 if it already exists.
-
-    Returns:
-        bool: True if the file was actually uploaded, False if skipped or failed.
-    """
+def upload_file_result(
+    s3_client, local_file_path: str, s3_path: str, force_overwrite: bool = False
+) -> UploadResult:
+    """Upload and verify one file, distinguishing existing objects from failures."""
     log.debug(
         f"upload_file_to_s3 called with local_file_path={local_file_path},"
         f" s3_path={s3_path}, force_overwrite={force_overwrite}"
@@ -202,12 +205,12 @@ def upload_file_to_s3(
 
     if not force_overwrite and s3_file_exists(s3_client, bucket, key):
         log.warning(f"The file s3://{bucket}/{key} already exists. Skipping upload.")
-        return False
+        return UploadResult.SKIPPED
 
     # File diagnostics
     if not os.path.exists(local_file_path):
         log.error(f"The file {local_file_path} was not found.")
-        return False
+        return UploadResult.FAILED
 
     try:
         # Calculate the MD5 checksum of the local file
@@ -225,22 +228,22 @@ def upload_file_to_s3(
 
         if local_md5 == s3_md5:
             log.info(f"File {local_file_path} successfully verified after upload.")
-            return True
+            return UploadResult.UPLOADED
         else:
             log.error(
                 f"MD5 checksum mismatch: local file {local_md5} != s3 file {s3_md5}"
             )
-            return False
+            return UploadResult.FAILED
 
     except FileNotFoundError:
         log.error(f"The file {local_file_path} was not found.")
-        return False
+        return UploadResult.FAILED
     except NoCredentialsError:
         log.error("Credentials not available.")
-        return False
+        return UploadResult.FAILED
     except PartialCredentialsError:
         log.error("Incomplete credentials provided.")
-        return False
+        return UploadResult.FAILED
     except Exception as e:
         log.error(
             f"An error occurred during upload of {local_file_path} to"
@@ -249,15 +252,7 @@ def upload_file_to_s3(
         if hasattr(e, "response"):
             log.error(f"Exception response: {getattr(e, 'response', None)}")
         log.error(traceback.format_exc())
-        return False
-        log.error(
-            f"An error occurred during upload of {local_file_path} to"
-            f" s3://{bucket}/{key}: {e}"
-        )
-        if hasattr(e, "response"):
-            log.error(f"Exception response: {getattr(e, 'response', None)}")
-        log.error(traceback.format_exc())
-        return False
+        return UploadResult.FAILED
 
 
 def read_json(path: str, s3_client=None) -> dict:

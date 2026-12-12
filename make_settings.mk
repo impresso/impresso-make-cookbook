@@ -68,6 +68,13 @@ endif
   $(call log.info, PYTHON)
 export PYTHON
 
+# USER-VARIABLE: UPLOAD_RECOVERY_DIR
+# Preserve failed transfers outside the mirrored S3 tree before Make removes $@.
+# Set empty to disable recovery copies.
+UPLOAD_RECOVERY_DIR ?= $(if $(strip $(BUILD_DIR)),$(BUILD_DIR),build.d)/recovery
+  $(call log.info, UPLOAD_RECOVERY_DIR)
+export UPLOAD_RECOVERY_DIR
+
 
 # SPECIAL TARGET: .SECONDARY
 # Preserve intermediate files generated during the build process.

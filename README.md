@@ -434,6 +434,28 @@ $(OUTPUT_FILE): $(INPUT_FILE)
 
 **Never** pass input prerequisite `$<` or `$^` directly to Python scripts for reading data - these may be zero-byte stamp files. Always use `$(call LocalToS3,...)` to read from S3. Output files `$@` can be written directly to local paths, then uploaded.
 
+#### Recovering from upload failures
+
+A failed transfer exits 1, even if other files succeeded. Existing and up-to-date
+objects still count as successful skips. Make exports `UPLOAD_RECOVERY_DIR`
+(default `$(BUILD_DIR)/recovery`). Before recipe cleanup, the uploader attempts to
+copy failed payloads there and logs each saved path and destination. Set the
+variable empty to disable copies. Keep this directory outside mirrored prefixes.
+Copies consume local space until you remove them. Check for copy errors before
+assuming recovery is possible. Direct CLI calls leave files in place.
+
+If content succeeded but its log failed, verify the retained log belongs to
+that output. Retry only the log from the consuming repository root, using its
+configured environment and the two paths reported for the failed log.
+
+```sh
+.venv/bin/python -m impresso_cookbook.local_to_s3 --force-overwrite "$LOCAL_LOG" "$S3_LOG"
+```
+
+This replaces the specified log. An ordinary rerun may skip both files when
+content already exists. For failed content, confirm the remote state before
+retrying with the original recipe options and the saved data and log.
+
 #### Parallelization
 
 - **Local Parallelization**: Each machine uses Make's parallel build feature to maximize CPU utilization.
