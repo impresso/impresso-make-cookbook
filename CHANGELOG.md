@@ -7,11 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-12
+
 ### Breaking changes
 
 - The `mediasources` pipeline is now `mediaagencies`. Update Make includes for paths, setup, sync, processing and aggregators. Change `mediasources-target` to `mediaagencies-target`. Review `MEDIAAGENCIES` variables, model defaults and S3 paths before processing.
 - Custom WIP recipes must capture the ID printed by `manage_s3_wip acquire` and export `IMPRESSO_WIP_ID` through upload and release. Acquisition requires `--watch-pid` or explicit `--no-heartbeat`. Release requires the ID via the environment or `--lock-id`. See [migration and recovery](README.md#rolling-out-ownership-checks).
-- Upgrade all workers and their Python packages together. Recipes now renew processing locks, reserve publication and conditionally release by owner. Use the endpoint probe documented in README before deployment. Publishing and legacy locks cannot expire automatically.
+- Upgrade all workers and their Python packages together. Recipes now renew processing locks, reserve publication and conditionally release by owner. Use the endpoint probe documented in README before deployment. Publishing, releasing and legacy locks do not expire automatically.
 - The uploader no longer accepts `--create-wip` or `--remove-wip`. Use `manage_s3_wip` with an exported owner ID. Concurrent uploads now have separate temporary keys.
 
 ### Added
@@ -26,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- SWITCH requires bare ETags for conditional PUT and ignores DELETE conditions. The owner reserves release with a conditional PUT and sends a single DELETE without SDK retries.
 - Uploads preserve the original file mtime on local stamps and use UTC for file-derived `impresso-last-ts` metadata at the existing whole-second resolution.
 - Stamp-only sync preserves payloads and reconciles missing file and directory markers within the selected scope. Update the installed Python package together with the Make fragments for `--sync-scope` and `--protect-empty-bz2`.
 - Failed transfers now exit 1 in both upload CLIs. Make requests recovery copies under `$(BUILD_DIR)/recovery`. Topics preflight stops on lookup errors when WIP is off.
@@ -244,3 +247,4 @@ This project follows [Semantic Versioning](https://semver.org/):
 [1.1.0]: https://github.com/impresso/impresso-make-cookbook/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/impresso/impresso-make-cookbook/releases/tag/v1.0.0
 [1.4.0]: https://github.com/impresso/impresso-make-cookbook/compare/v1.3.1...v1.4.0
+[3.0.0]: https://github.com/impresso/impresso-make-cookbook/compare/v2.0.0...v3.0.0
