@@ -156,7 +156,7 @@ LOCAL_LANGIDENT_SYNC_STAMP_FILE := $(LOCAL_PATH_LANGIDENT).last_synced
 # STAMP BEHAVIOR:
 #   - File-level stamps match S3 object names exactly (no suffix)
 #   - Each S3 file gets one local stamp file with the same name
-#   - Stamps are zero-byte files with timestamps matching S3 object modification times
+#   - Stamps are zero-byte files with timestamps from impresso-last-ts or, if absent, S3 LastModified
 #   - Dangling stamps (for deleted S3 objects) are automatically removed
 #
 # SCRIPT: impresso_cookbook.s3_to_local_stamps
@@ -258,20 +258,15 @@ LOCAL_LANGIDENT_STAGE1_SYNC_STAMP_FILE := $(LOCAL_PATH_LANGIDENT_STAGE1).last_sy
 #     - .jsonl.bz2: Individual newspaper year files with LID system predictions
 #     - .json: Newspaper-level statistics file (stats.json) used by ensemble
 #
-# STAMP API VERSION:
-#   --stamp-api v2
-#     Uses v2 API where file stamps match S3 object names exactly (NO .stamp suffix).
-#     This allows stats.json stamp to coexist naturally with newspaper file stamps
-#     (WTCH-*.jsonl.bz2) in the same directory.
-#     
-#     Key behavior: Individual files get stamps with SAME name as S3 file.
-#     This makes build rules simpler and tracking clearer.
+# STAMP MODE:
+#   --stamp-mode per-file --sync-scope tree
+#   The full newspaper tree includes stats.json alongside the year markers.
 #
 # STAMP BEHAVIOR:
 #   - File stamps match S3 object names exactly (no suffix)
 #   - Example: S3 file "stats.json" → local stamp "stats.json" (0-byte file)
 #   - Example: S3 file "WTCH-1828.jsonl.bz2" → local stamp "WTCH-1828.jsonl.bz2" (0-byte file)
-#   - Stamps have timestamps matching S3 object modification times
+#   - Stamps have timestamps from impresso-last-ts or, if absent, S3 LastModified
 #   - Dangling stamps are removed if corresponding S3 objects no longer exist
 #
 # SCRIPT: impresso_cookbook.s3_to_local_stamps

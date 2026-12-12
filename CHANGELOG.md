@@ -7,10 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### WIP protocol change
+### Breaking changes
 
+- The `mediasources` pipeline is now `mediaagencies`. Update Make includes for paths, setup, sync, processing and aggregators. Change `mediasources-target` to `mediaagencies-target`. Review `MEDIAAGENCIES` variables, model defaults and S3 paths before processing.
+- Custom WIP recipes must capture the ID printed by `manage_s3_wip acquire` and export `IMPRESSO_WIP_ID` through upload and release. Acquisition requires `--watch-pid` or explicit `--no-heartbeat`. Release requires the ID via the environment or `--lock-id`. See [migration and recovery](README.md#rolling-out-ownership-checks).
 - Upgrade all workers and their Python packages together. Recipes now renew processing locks, reserve publication and conditionally release by owner. Use the endpoint probe documented in README before deployment. Publishing and legacy locks cannot expire automatically.
 - The uploader no longer accepts `--create-wip` or `--remove-wip`. Use `manage_s3_wip` with an exported owner ID. Concurrent uploads now have separate temporary keys.
+
+### Added
+
+- The media agencies pipeline supports the impresso-inference runner, separate prepare, forward and decode stages, early-year empty results and mentions aggregation.
+- Consolidated canonical issues can use optional TextQA-LM enrichment. ReOCR adds `gt-sample-lines`, `gt-fetch-crops`, `gt-annotate` and `eval-reocr`.
+- The S3 aggregator supports Zstandard JSONL and excludes its own output. Projects with a root `pyproject.toml` can export requirements from `uv.lock`.
+
+### Changed
+
+- Pin boto3 and botocore to 1.43.117 and use SWITCH-compatible checksum defaults. Newspaper listing loads the local environment. GNU parallel collection jobs use `$(BUILD_DIR)/tmp` by default.
 
 ### Fixed
 

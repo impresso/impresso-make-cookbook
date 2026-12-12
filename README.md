@@ -28,14 +28,26 @@ Welcome to the Impresso Make-Based Offline (NLP) Processing Cookbook! This repos
 
 ## Cookbook Python Package
 
-A miminal package with the minimal Python code that is common to most functionality
-shared by processing pipelines in the cookbook can be installed with:
+Install the Python helpers at the same revision as the Make fragments.
+For a local cookbook submodule, run this from the parent repository after
+installing its dependencies.
+
+```sh
+.venv/bin/python -m pip install ./cookbook/lib
+```
+
+When migrating from v2.0.0, check the [breaking changes](CHANGELOG.md#breaking-changes).
+Before upgrading a distributed pipeline, follow the [WIP rollout instructions](#rolling-out-ownership-checks).
+The following development examples track the main branch.
 
 ```bash
 # install via pip
 python3 -m pip install git+https://github.com/impresso/impresso-make-cookbook.git@main#subdirectory=lib
+```
 
-# or add the following to your Pipfile
+For a Pipfile, add this under `[packages]`.
+
+```toml
 impresso-cookbook = {git = "https://github.com/impresso/impresso-make-cookbook.git", ref = "main", subdirectory = "lib"}
 
 ```
@@ -403,7 +415,7 @@ This convention prevents file/directory conflicts: when Make needs to create a d
 
 #### Makefile and Build Dependencies
 
-The Makefile orchestrates the pipeline by defining independent targets and dependencies based on stamp files. Each machine maintains its local state, ensuring stateless and conflict-free builds.
+The Makefile orchestrates the pipeline by defining independent targets and dependencies based on stamp files. Each machine maintains local state. Overlapping jobs coordinate through S3 locks.
 
 #### Running Local Commands
 
@@ -411,7 +423,7 @@ Processing scripts operate independently, handling data in a randomized order. M
 
 #### Uploading Results to S3
 
-Processed files are validated locally and uploaded to S3 with integrity checks (e.g., JSON schema validation and md5sum). Results are never overwritten, ensuring consistency even with concurrent processing.
+Processed files are validated locally and uploaded to S3 with integrity checks (e.g., JSON schema validation and md5sum). Existing content is skipped by default. Recipes can request replacement with `--force-overwrite` or `--upload-if-newer`. A successful content transfer also refreshes its paired log.
 
 #### Handling Large Datasets on Small Machines
 
@@ -445,8 +457,8 @@ This design ensures that:
 ```make
 # Correct: Convert local input prerequisite to S3 URL, write output locally
 $(OUTPUT_FILE): $(INPUT_FILE)
-    $(PYTHON) -m some_processor --infile $(call LocalToS3,$<,'') --outfile $@
-    $(PYTHON) -m impresso_cookbook.local_to_s3 --upload $(call LocalToS3,$@,'') --keep-timestamp-only
+	$(PYTHON) -m some_processor --infile "$(call LocalToS3,$<)" --outfile "$@"
+	$(PYTHON) -m impresso_cookbook.local_to_s3 --keep-timestamp-only "$@" "$(call LocalToS3,$@)"
 ```
 
 **Never** pass input prerequisite `$<` or `$^` directly to Python scripts for reading data - these may be zero-byte stamp files. Always use `$(call LocalToS3,...)` to read from S3. Output files `$@` can be written directly to local paths, then uploaded.
@@ -492,43 +504,32 @@ retrying with the original recipe options and the saved data and log.
 
 #### Work-In-Progress (WIP) File Management
 
-The cookbook supports optional **WIP file management** to prevent concurrent processing of the same files across multiple machines:
+A worker claims `<output>.wip` on S3 before starting work. Its recipe shell
+passes a unique owner ID to the uploader and release command. A watchdog
+renews the processing lock every third of the timeout, with a minimum interval
+of one second and a maximum of ten minutes. A large newspaper year can run
+for longer than the timeout while renewals continue.
 
-- **WIP Files**: Temporary marker files (`.wip`) created on S3 when processing begins
-- **Concurrent Processing Prevention**: Before starting work, the system checks for existing WIP files to avoid duplicate processing
-- Processing workers renew locks every third of the configured timeout, capped at ten minutes. Only expired processing locks can be replaced automatically.
-- **Process Visibility**: WIP files contain metadata about the processing machine (hostname, IP address, username, PID, start time)
-- **Automatic Cleanup**: WIP files are automatically removed after successful completion
+| Pipeline | Default processing lock timeout |
+|---|---:|
+| Language identification, linguistic processing, topics | 1 hour |
+| Linguistic word frequencies | 2 hours |
+| Media agencies | 3 hours |
+| Consolidated canonical issues, content item classification, NEL, news agencies, bbox QA, template | 24 hours |
 
-**When to Use WIP Management:**
+Only a processing lock older than both the original and requesting workers’
+timeouts can be replaced automatically. Publication and legacy locks require
+review if a worker stops. A timeout must be a positive number of hours.
+Allow for scheduling and S3 delays when choosing a timeout.
 
-- Enable WIP for language identification when multiple machines might process overlapping datasets
-- Enable WIP for expensive per-target processing where output may already exist on S3
-- Particularly useful in distributed environments where coordination is difficult
-- Can be disabled for faster processing when coordination is managed externally; check the processing fragment for each recipe's default
-- Prefer `make newspaper` or `make collection` for long processing runs. Use `make all` or `make collection COLLECTION_TARGET=all` when you explicitly want to force-refresh local sync state before processing.
-
-The `mediaagencies`, `content_item_classification`, `nel`, `newsagencies`, and
-`bboxqa` recipes, plus `processing_TEMPLATE.mk`, enable WIP locking by default.
-Their configuration prefixes are `MEDIAAGENCIES`, `CONTENT_ITEM_CLASSIFICATION`,
-`NEL`, `NEWSAGENCIES`, `BBOXQA`, and `TEMPLATE`, respectively. For example:
+Language identification and word frequencies always use locks. Other
+pipelines in the table enable locking by default and use a pipeline-specific
+switch. For example, set `MEDIAAGENCIES_WIP_ENABLED` empty only when another
+mechanism prevents concurrent writers. To change the timeout in a config file:
 
 ```makefile
-MEDIAAGENCIES_WIP_ENABLED := 1
-MEDIAAGENCIES_WIP_MAX_AGE := 24
-MEDIAAGENCIES_FORCE_OVERWRITE_OPTION :=
-MEDIAAGENCIES_UPLOAD_IF_NEWER_OPTION :=
+MEDIAAGENCIES_WIP_MAX_AGE := 6
 ```
-
-Set `WIP_ENABLED` empty to disable locking; existing-output checks remain active.
-Set `FORCE_OVERWRITE_OPTION` to `--force-overwrite`, or `UPLOAD_IF_NEWER_OPTION`
-to `--upload-if-newer`, to allow processing of an existing S3 target. Both modes
-still respect active locks. These settings affect recipes that Make decides to
-execute; they do not force up-to-date local targets to rebuild.
-
-The new recipes default to a 24-hour lock expiry. Choose an expiry longer than
-one complete per-file processing and upload run. Interrupted jobs can leave
-locks behind; stale locks are handled on a subsequent acquisition attempt.
 
 #### Per-Output Recipe Lifecycle
 
@@ -542,17 +543,18 @@ Make: is the target out of date?
        │    ├─ Active WIP → skip
        │    └─ Otherwise → acquire WIP, if enabled
        ├─ Run processor
-       ├─ Upload output and log
+       ├─ Reserve publication if locked
+       ├─ Upload output, log and any requested metadata
        └─ Release acquired WIP
 ```
 
-In this pattern:
-- **Skip existing output by default**: Whether WIP locking is enabled or not, existing S3 output is skipped unless `--force-overwrite` or `--upload-if-newer` is active.
-- **Overwrite modes**: Passing `--force-overwrite` or `--upload-if-newer` bypasses the output-existence skip, while still respecting active WIP locks held by other workers.
-- **Clean output separation**: Skipping leaves local files untouched. If processing or uploading fails, partial primary targets are removed while diagnostic logs are preserved.
-- **Lock release precedence**: Release is attempted after normal processing/upload completion or handled failure. Any processing or upload failure code is preserved over release status; a release failure after successful upload fails the recipe. Interruption can prevent release.
+Overwrite options affect recipes Make decides to execute. They do not force
+an up-to-date target to rebuild. When the recipe requests overwrite access
+during acquisition, the worker must still own the lock to publish. Release
+is attempted after processing and upload, including on handled failures.
+Check the logs for release errors even when the output exists.
 
-**Rolling out ownership checks**
+##### Rolling out ownership checks
 
 Drain old workers and update the cookbook submodule and Python package together
 on every host. Old recipes and independent cleanup scripts can still delete
@@ -569,9 +571,8 @@ Stop rollout if the endpoint rejects or ignores the conditions. The protocol
 requires atomic conditional creation, replacement and deletion. Avoid mixing
 WIP-disabled writers with locked jobs on the same targets.
 
-For custom recipes, capture the output of `manage_s3_wip acquire --watch-pid "$$"`
-in the recipe shell and export it as `IMPRESSO_WIP_ID`. See `processing_topics.mk`
-for Make escaping. Exit 2 means output exists, 3 means another worker holds
+For custom recipes, capture the output of `$(PYTHON) -m impresso_cookbook.manage_s3_wip acquire --watch-pid $$$$ --s3-target ...`
+in the recipe shell and export it as `IMPRESSO_WIP_ID`. See [the topics recipe](processing_topics.mk) for Make escaping. Exit 2 means output exists, 3 means another worker holds
 the lock. Pass the protected target first to `local_to_s3`. Release in the
 same shell on success and handled failure. This replaces the old
 `--create-wip` and `--remove-wip` uploader flags.
@@ -594,20 +595,13 @@ with all writers stopped.
 .venv/bin/python -m impresso_cookbook.manage_s3_wip release --s3-target "$S3_TARGET" --lock-id "$LOCK_ID"
 ```
 
-**Configuration:**
+##### Example timeout overrides
 
-```bash
-# Enable WIP management for language identification
-make langident-target LANGIDENT_WIP_ENABLED=1 LANGIDENT_WIP_MAX_AGE=2
+Run the appropriate target in a parent repository that includes its pipeline.
 
-# Enable WIP management for consolidated canonical issue generation
-make consolidatedcanonical-target CONSOLIDATEDCANONICAL_WIP_ENABLED=1 CONSOLIDATEDCANONICAL_WIP_MAX_AGE=24
-
-# Or set in your config file
-LANGIDENT_WIP_ENABLED := 1
-LANGIDENT_WIP_MAX_AGE := 2
-CONSOLIDATEDCANONICAL_WIP_ENABLED := 1
-CONSOLIDATEDCANONICAL_WIP_MAX_AGE := 24
+```sh
+make langident-target LANGIDENT_WIP_MAX_AGE=2
+make consolidatedcanonical-target CONSOLIDATEDCANONICAL_WIP_MAX_AGE=12
 ```
 
 ## Setup Guide
@@ -698,7 +692,10 @@ If `make --version` does not report GNU Make 4+, use `gmake` for the commands be
    make setup-venv-uv
    ```
 
-   The `Pipfile` stays the source of truth for dependencies. uv only installs
+   In a parent with a root `pyproject.toml`, `make update-pip-requirements-file`
+   runs `uv lock` and exports the production dependencies from `uv.lock`.
+   In this cookbook checkout, the root `Pipfile` stays the source of truth.
+   Here uv installs
    the pinned `requirements.txt`; after changing the `Pipfile`, run
    `make update-pip-requirements-file` first. `make sync-venv-uv` also removes
    packages that are not in `requirements.txt`. Because the `Pipfile` tracks
@@ -1033,7 +1030,6 @@ make lingproc-target \
 
 # Language identification with WIP file management
 make langident-target \
-  LANGIDENT_WIP_ENABLED=1 \
   LANGIDENT_WIP_MAX_AGE=2 \
   NEWSPAPER=actionfem
 ```
@@ -1179,8 +1175,7 @@ Key user-configurable variables (can be overridden):
 - `LANGIDENT_LID_SYSTEMS_OPTION`: LID systems to use (e.g., `langid impresso_ft wp_ft`)
 - `LANGIDENT_STAGE1A_MINIMAL_TEXT_LENGTH_OPTION`: Minimum text length for stage 1a
 - `LANGIDENT_BOOST_FACTOR_OPTION`: Boost factor for language scoring
-- `LANGIDENT_WIP_ENABLED`: Enable work-in-progress file management (set to `1` to enable)
-- `LANGIDENT_WIP_MAX_AGE`: Maximum age in hours for WIP files before considering them stale (default: `24`)
+- `LANGIDENT_WIP_MAX_AGE`: Processing lock timeout in hours (default `1`)
 
 #### OCR Quality Assessment
 
