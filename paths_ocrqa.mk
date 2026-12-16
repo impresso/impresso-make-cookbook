@@ -9,7 +9,7 @@ $(call log.debug, COOKBOOK BEGIN INCLUDE: cookbook/ocrqa.mk)
 # The input bucket for OCR quality assessment
 #
 # Defines the S3 bucket where the processed data is stored.
-S3_BUCKET_OCRQA ?= 40-processed-data-sandbox
+S3_BUCKET_OCRQA ?= 140-processed-data-sandbox
   $(call log.debug, S3_BUCKET_OCRQA)
 
 

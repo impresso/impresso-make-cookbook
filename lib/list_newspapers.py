@@ -22,27 +22,27 @@ Grouping behavior (--large-first):
 
 Examples:
   # Simple random shuffle of all newspapers
-  python list_newspapers.py --bucket 22-rebuilt-final
+  python list_newspapers.py --bucket 122-rebuilt-final
 
   # Group into 3 size categories, largest first
-  python list_newspapers.py --bucket 22-rebuilt-final --large-first --seed 42
+  python list_newspapers.py --bucket 122-rebuilt-final --large-first --seed 42
 
   # Group into 5 size categories with custom endpoint
   python list_newspapers.py --bucket my-bucket --large-first --num-groups 5 \\
     --endpoint https://my-s3.example.com/
 
   # Debug mode with detailed grouping information
-  python list_newspapers.py --bucket 22-rebuilt-final --large-first \\
+  python list_newspapers.py --bucket 122-rebuilt-final --large-first \\
     --log-level DEBUG --num-groups 4
 
   # Filter newspapers matching a pattern (matches newspaper name only)
-  python list_newspapers.py --bucket 22-rebuilt-final --fnmatch 'GDL*'
+  python list_newspapers.py --bucket 122-rebuilt-final --fnmatch 'GDL*'
 
   # Filter with wildcards (e.g., all newspapers starting with 'luxwort')
-  python list_newspapers.py --bucket 22-rebuilt-final --fnmatch 'luxwort*'
+  python list_newspapers.py --bucket 122-rebuilt-final --fnmatch 'luxwort*'
 
   # With --has-provider, fnmatch matches 'provider/newspaper' format (prefix excluded)
-  python list_newspapers.py --bucket 22-rebuilt-final --has-provider \\
+  python list_newspapers.py --bucket 122-rebuilt-final --has-provider \\
     --prefix 'data/' --fnmatch 'NZZ/*'
 
   # Emit PROVIDER/NEWSPAPER/YEAR items, at least 25 years apart per newspaper
@@ -106,7 +106,7 @@ def parse_arguments(args: Optional[List[str]] = None) -> argparse.Namespace:
         help="Logging level (default: %(default)s)",
     )
     parser.add_argument(
-        "--bucket", required=True, help="S3 bucket name (e.g., 22-rebuilt-final)"
+        "--bucket", required=True, help="S3 bucket name (e.g., 122-rebuilt-final)"
     )
     parser.add_argument(
         "--prefix",

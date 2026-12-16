@@ -9,7 +9,7 @@ $(call log.debug, COOKBOOK BEGIN INCLUDE: cookbook/paths_nel.mk)
 # The input bucket for nel processing
 #
 # Defines the S3 bucket where the processed data is stored.
-S3_BUCKET_NEL ?= 42-processed-data-final
+S3_BUCKET_NEL ?= 140-processed-data-sandbox
   $(call log.debug, S3_BUCKET_NEL)
 
 
