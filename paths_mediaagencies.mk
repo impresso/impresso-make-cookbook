@@ -7,7 +7,7 @@ $(call log.debug, COOKBOOK BEGIN INCLUDE: cookbook/paths_mediaagencies.mk)
 
 # USER-VARIABLE: S3_BUCKET_MEDIAAGENCIES
 # S3 bucket where processed media-agency output is stored.
-S3_BUCKET_MEDIAAGENCIES ?= 141-processed-data-staging
+S3_BUCKET_MEDIAAGENCIES ?= 140-processed-data-sandbox
   $(call log.debug, S3_BUCKET_MEDIAAGENCIES)
 
 

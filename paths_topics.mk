@@ -10,7 +10,7 @@ $(call log.debug, COOKBOOK BEGIN INCLUDE: cookbook/paths_topics.mk)
 
 # USER-VARIABLE: S3_BUCKET_TOPICS
 # The S3 bucket where processed topic data is staged
-S3_BUCKET_TOPICS ?= 41-processed-data-staging
+S3_BUCKET_TOPICS ?= 140-processed-data-sandbox
 $(call log.debug, S3_BUCKET_TOPICS)
 
 

@@ -27,13 +27,13 @@ PROCESS_SUBTYPE_LABEL_BBOXQA ?=
 # USER-VARIABLE: TASK_BBOXQA
 # Task specification for boundary box quality assessment
 # @FIX NOT USED: Example of unused configuration:
-# s3://42-processed-data-final/bboxqa/bboxqa_v1-4-4/ACI/ACI-1832.jsonl.bz2
+# s3://142-processed-data-final/bboxqa/bboxqa_v1-4-4/ACI/ACI-1832.jsonl.bz2
 TASK_BBOXQA ?=
 
 
 # USER-VARIABLE: MODEL_ID_BBOXQA
 # Model identifier for the boundary box quality assessment process
-# @FIX Example path: s3://42-processed-data-final/bboxqa/bboxqa_v1-4-4/ACI/ACI-1832.jsonl.bz2
+# @FIX Example path: s3://142-processed-data-final/bboxqa/bboxqa_v1-4-4/ACI/ACI-1832.jsonl.bz2
 MODEL_ID_BBOXQA ?=
 
 

@@ -40,24 +40,24 @@ test-LocalToS3:
 	@echo "BUILD_DIR is: $(BUILD_DIR)"
 	@echo
 	@echo "Test 1: Convert local path to S3 path without stripping any suffix"
-	@echo "Input: $(BUILD_DIR)/22-rebuilt-final/marieclaire/file.txt"
-	@echo "Expected Output: s3://22-rebuilt-final/marieclaire/file.txt"
-	@echo "Actual Output  : $(call LocalToS3,$(BUILD_DIR)/22-rebuilt-final/marieclaire/file.txt)"
+	@echo "Input: $(BUILD_DIR)/122-rebuilt-final/marieclaire/file.txt"
+	@echo "Expected Output: s3://122-rebuilt-final/marieclaire/file.txt"
+	@echo "Actual Output  : $(call LocalToS3,$(BUILD_DIR)/122-rebuilt-final/marieclaire/file.txt)"
 	@echo
 	@echo "Test 2: Convert local path to S3 path and strip the .txt suffix"
-	@echo "Input: $(BUILD_DIR)/22-rebuilt-final/marieclaire/file.txt, .txt"
-	@echo "Expected Output: s3://22-rebuilt-final/marieclaire/file"
-	@echo "Actual Output  : $(call LocalToS3,$(BUILD_DIR)/22-rebuilt-final/marieclaire/file.txt,.txt)"
+	@echo "Input: $(BUILD_DIR)/122-rebuilt-final/marieclaire/file.txt, .txt"
+	@echo "Expected Output: s3://122-rebuilt-final/marieclaire/file"
+	@echo "Actual Output  : $(call LocalToS3,$(BUILD_DIR)/122-rebuilt-final/marieclaire/file.txt,.txt)"
 	@echo
 	@echo "Test 3: Convert local path to S3 path and strip a custom suffix"
-	@echo "Input: $(BUILD_DIR)/22-rebuilt-final/marieclaire/file.custom, .custom"
-	@echo "Expected Output: s3://22-rebuilt-final/marieclaire/file"
-	@echo "Actual Output  : $(call LocalToS3,$(BUILD_DIR)/22-rebuilt-final/marieclaire/file.custom,.custom)"
+	@echo "Input: $(BUILD_DIR)/122-rebuilt-final/marieclaire/file.custom, .custom"
+	@echo "Expected Output: s3://122-rebuilt-final/marieclaire/file"
+	@echo "Actual Output  : $(call LocalToS3,$(BUILD_DIR)/122-rebuilt-final/marieclaire/file.custom,.custom)"
 	@echo
 	@echo "Test 4: One-argument call (default to no suffix removal)"
-	@echo "Input: $(BUILD_DIR)/22-rebuilt-final/marieclaire/file.jsonl.bz2"
-	@echo "Expected Output: s3://22-rebuilt-final/marieclaire/file.jsonl.bz2"
-	@echo "Actual Output  : $(call LocalToS3,$(BUILD_DIR)/22-rebuilt-final/marieclaire/file.jsonl.bz2)"
+	@echo "Input: $(BUILD_DIR)/122-rebuilt-final/marieclaire/file.jsonl.bz2"
+	@echo "Expected Output: s3://122-rebuilt-final/marieclaire/file.jsonl.bz2"
+	@echo "Actual Output  : $(call LocalToS3,$(BUILD_DIR)/122-rebuilt-final/marieclaire/file.jsonl.bz2)"
 	@echo
 
 help-debug::

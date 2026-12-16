@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Output bucket defaults now point to sandbox: `S3_BUCKET_LINGPROC`, `S3_BUCKET_NEL`, `S3_BUCKET_TOPICS`, `S3_BUCKET_MEDIAAGENCIES` and `S3_BUCKET_OCRQA` default to `140-processed-data-sandbox` (were `142-processed-data-final`, `42-processed-data-final`, `41-processed-data-staging`, `141-processed-data-staging` and the non-existent `40-processed-data-sandbox`). Configs that write to staging or final must set the bucket explicitly. Configs that read lingproc as input (e.g. topics) must set `S3_BUCKET_LINGPROC=142-processed-data-final`.
+- Examples and docs no longer use the obsolete two-digit buckets.
+
 ## [3.0.0] - 2026-12-12
 
 ### Breaking changes

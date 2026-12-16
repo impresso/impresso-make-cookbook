@@ -33,7 +33,7 @@ $(call log.debug, COOKBOOK BEGIN INCLUDE: cookbook/setup_aws.mk)
 # configuration files exist before running this command.
 test-aws: | .aws/credentials .aws/config
 	AWS_CONFIG_FILE=.aws/config AWS_SHARED_CREDENTIALS_FILE=.aws/credentials \
-	aws s3 ls s3://41-processed-data-staging/lingproc/lingproc-pos-spacy_v3.6.0-multilingual_v1-0-3/
+	aws s3 ls s3://141-processed-data-staging/lingproc/lingproc-pos-spacy_v3.6.0-multilingual_v1-0-3/
 
 help-setup::
 	@echo "  make test-aws                     # Test local AWS CLI config by listing an S3 prefix"

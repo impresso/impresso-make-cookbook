@@ -9,7 +9,7 @@ $(call log.debug, COOKBOOK BEGIN INCLUDE: cookbook/lingproc.mk)
 # The input bucket for linguistic processing
 #
 # Defines the S3 bucket where the processed data is stored.
-S3_BUCKET_LINGPROC ?= 142-processed-data-final
+S3_BUCKET_LINGPROC ?= 140-processed-data-sandbox
   $(call log.debug, S3_BUCKET_LINGPROC)
 
 

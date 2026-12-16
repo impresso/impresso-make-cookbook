@@ -32,7 +32,7 @@ PROCESS_SUBTYPE_LABEL_LANGIDENT ?=
 # USER-VARIABLE: TASK_LANGIDENT
 # Task specification for language identification
 # @FIX NOT USED: Example of unused configuration:
-# s3://42-processed-data-final/langident/langident_v1-4-4/ACI/ACI-1832.jsonl.bz2
+# s3://142-processed-data-final/langident/langident_v1-4-4/ACI/ACI-1832.jsonl.bz2
 TASK_LANGIDENT ?= lid
   $(call log.debug, TASK_LANGIDENT)
 
@@ -44,7 +44,7 @@ TASK_LANGIDENT_STAGE1 ?= lid_stage1
 
 # USER-VARIABLE: MODEL_ID_LANGIDENT
 # Model identifier for the language identification process
-# @FIX Example path: s3://42-processed-data-final/langident/langident_v1-4-4/ACI/ACI-1832.jsonl.bz2
+# @FIX Example path: s3://142-processed-data-final/langident/langident_v1-4-4/ACI/ACI-1832.jsonl.bz2
 MODEL_ID_LANGIDENT ?= ensemble_multilingual
 
 
