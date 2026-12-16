@@ -137,6 +137,8 @@ $(LOCAL_PATH_reocr_STAMPS)/%.done: $(LOCAL_PATH_REOCR_INPUT)/%.jsonl.bz2
 	  $(if $(HF_FONT_REPO_reocr),--font-repo $(HF_FONT_REPO_reocr)) \
 	  $(if $(HF_FONT_MODEL_reocr),--font-model $(HF_FONT_MODEL_reocr)) \
 	  --run-id $(RUN_ID_reocr) \
+	  $(if $(REOCR_IMAGE_DIR),--image-dir $(REOCR_IMAGE_DIR)) \
+	  $(if $(filter 1 true TRUE yes YES,$(REOCR_ONLY_LOCAL_IMAGES)),--only-local-images) \
 	  --sleep-after $(REOCR_SLEEP_AFTER) \
 	  --fallback-confidence $(REOCR_FALLBACK_CONFIDENCE) \
 	  --fallback-diff-ratio $(REOCR_FALLBACK_DIFF_RATIO) \
