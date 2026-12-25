@@ -346,6 +346,17 @@ LANGIDENT_IMAGE_CAPTIONS_OPTION ?=
   $(call log.debug, LANGIDENT_IMAGE_CAPTIONS_OPTION)
 
 
+# USER-VARIABLE: LANGIDENT_ORIG_LG_FALLBACK_OPTION
+# Option to use trusted original language metadata for content items without any
+# LID prediction, e.g. short texts (ensemble only).
+#
+# Set to --orig-lg-fallback to enable, or leave empty (default) to use the dominant
+# language of the newspaper. Requires a version of lib/impresso_ensemble_lid.py that
+# supports the option.
+LANGIDENT_ORIG_LG_FALLBACK_OPTION ?=
+  $(call log.debug, LANGIDENT_ORIG_LG_FALLBACK_OPTION)
+
+
 # === USER-CONFIGURABLE VARIABLES (Work-In-Progress Management) ===============
 
 # USER-VARIABLE: LANGIDENT_WIP_MAX_AGE
@@ -963,6 +974,7 @@ $(LOCAL_PATH_LANGIDENT)/%.jsonl.bz2: $(LOCAL_PATH_LANGIDENT_STAGE1)/%.jsonl.bz2 
     --log-file $@.log.gz \
     $(LANGIDENT_VALIDATE_OPTION) \
     $(LANGIDENT_IMAGE_CAPTIONS_OPTION) \
+    $(LANGIDENT_ORIG_LG_FALLBACK_OPTION) \
     $(if $(LANGIDENT_ADMISSIBLE_LANGUAGES_OPTION),--admissible-languages $(LANGIDENT_ADMISSIBLE_LANGUAGES_OPTION),) \
     $(if $(LANGIDENT_ENSEMBLE_EXCLUDE_LB_OPTION),--exclude-lb $(LANGIDENT_ENSEMBLE_EXCLUDE_LB_OPTION),) \
   && \
