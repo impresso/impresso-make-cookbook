@@ -17,14 +17,17 @@ LANGIDENT_WARM_CACHE ?= 1
 
 
 # USER-VARIABLE: LANGIDENT_HF_LANGIDENT_REPO_OPTION
-# Hugging Face repository used to warm the langident model cache.
+# Hugging Face repository of the impresso_langident_pipeline model, used to warm
+# the cache and to run the identification.
 LANGIDENT_HF_LANGIDENT_REPO_OPTION ?= impresso-project/impresso-floret-langident
   $(call log.debug, LANGIDENT_HF_LANGIDENT_REPO_OPTION)
 
 
 # USER-VARIABLE: LANGIDENT_HF_LANGIDENT_REVISION_OPTION
-# Hugging Face revision used to warm the langident model cache.
-LANGIDENT_HF_LANGIDENT_REVISION_OPTION ?= main
+# Hugging Face revision of the impresso_langident_pipeline model, used to warm the
+# cache and to run the identification. Pinned to a commit with langident-v1.0.0.bin:
+# with "main", every newly published model would be used at once.
+LANGIDENT_HF_LANGIDENT_REVISION_OPTION ?= 48df7e6221b225a5e1bafbfc0a555119c9cce866
   $(call log.debug, LANGIDENT_HF_LANGIDENT_REVISION_OPTION)
 
 
