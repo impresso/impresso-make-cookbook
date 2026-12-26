@@ -301,6 +301,23 @@ LANGIDENT_ENSEMBLE_EXCLUDE_LB_OPTION ?=
   $(call log.debug, LANGIDENT_ENSEMBLE_EXCLUDE_LB_OPTION)
 
 
+# USER-VARIABLE: LANGIDENT_REGULAR_LANGUAGES_OPTION
+# Languages that are always kept as final decision (ensemble only).
+#
+# Space-separated list of language codes. Any other language is replaced by "und"
+# (undetermined), unless it is listed in LANGIDENT_VERIFIED_RARE_LANGUAGES_OPTION.
+# Leave empty (default) to keep all languages. Requires a version of
+# lib/impresso_ensemble_lid.py that supports the option.
+LANGIDENT_REGULAR_LANGUAGES_OPTION ?=
+  $(call log.debug, LANGIDENT_REGULAR_LANGUAGES_OPTION)
+
+
+# USER-VARIABLE: LANGIDENT_VERIFIED_RARE_LANGUAGES_OPTION
+# JSON file with the newspapers and years in which a rare language is genuine.
+LANGIDENT_VERIFIED_RARE_LANGUAGES_OPTION ?=
+  $(call log.debug, LANGIDENT_VERIFIED_RARE_LANGUAGES_OPTION)
+
+
 # === USER-CONFIGURABLE VARIABLES (OCR Quality Assessment) ====================
 
 # USER-VARIABLE: LANGIDENT_OCRQA_OPTION
@@ -983,6 +1000,8 @@ $(LOCAL_PATH_LANGIDENT)/%.jsonl.bz2: $(LOCAL_PATH_LANGIDENT_STAGE1)/%.jsonl.bz2 
     $(LANGIDENT_ORIG_LG_FALLBACK_OPTION) \
     $(if $(LANGIDENT_ADMISSIBLE_LANGUAGES_OPTION),--admissible-languages $(LANGIDENT_ADMISSIBLE_LANGUAGES_OPTION),) \
     $(if $(LANGIDENT_ENSEMBLE_EXCLUDE_LB_OPTION),--exclude-lb $(LANGIDENT_ENSEMBLE_EXCLUDE_LB_OPTION),) \
+    $(if $(LANGIDENT_REGULAR_LANGUAGES_OPTION),--regular-languages $(LANGIDENT_REGULAR_LANGUAGES_OPTION),) \
+    $(if $(LANGIDENT_VERIFIED_RARE_LANGUAGES_OPTION),--verified-rare-languages $(LANGIDENT_VERIFIED_RARE_LANGUAGES_OPTION),) \
   && \
 	$(PYTHON) -m impresso_cookbook.local_to_s3 \
 		--set-timestamp $(LANGIDENT_UPLOAD_IF_NEWER_OPTION) \
