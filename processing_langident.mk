@@ -300,6 +300,14 @@ LANGIDENT_ADMISSIBLE_LANGUAGES_OPTION ?=
 LANGIDENT_ENSEMBLE_EXCLUDE_LB_OPTION ?=
   $(call log.debug, LANGIDENT_ENSEMBLE_EXCLUDE_LB_OPTION)
 
+# USER-VARIABLE: LANGIDENT_ENSEMBLE_ZXX_THRESHOLD_OPTION
+# Probability threshold for short-circuiting Stage 2 ensemble decisions to 'zxx'
+# ("no linguistic content") when a LID system predicts zxx.
+#
+# Defaults to 0.85. Set to empty or 0 to disable (zxx abstains from language voting).
+LANGIDENT_ENSEMBLE_ZXX_THRESHOLD_OPTION ?= 0.85
+  $(call log.debug, LANGIDENT_ENSEMBLE_ZXX_THRESHOLD_OPTION)
+
 
 # USER-VARIABLE: LANGIDENT_REGULAR_LANGUAGES_OPTION
 # Languages that are always kept as final decision (ensemble only).
@@ -1002,6 +1010,7 @@ $(LOCAL_PATH_LANGIDENT)/%.jsonl.bz2: $(LOCAL_PATH_LANGIDENT_STAGE1)/%.jsonl.bz2 
     $(if $(LANGIDENT_ENSEMBLE_EXCLUDE_LB_OPTION),--exclude-lb $(LANGIDENT_ENSEMBLE_EXCLUDE_LB_OPTION),) \
     $(if $(LANGIDENT_REGULAR_LANGUAGES_OPTION),--regular-languages $(LANGIDENT_REGULAR_LANGUAGES_OPTION),) \
     $(if $(LANGIDENT_VERIFIED_RARE_LANGUAGES_OPTION),--verified-rare-languages $(LANGIDENT_VERIFIED_RARE_LANGUAGES_OPTION),) \
+    $(if $(LANGIDENT_ENSEMBLE_ZXX_THRESHOLD_OPTION),--zxx-threshold $(LANGIDENT_ENSEMBLE_ZXX_THRESHOLD_OPTION),--zxx-threshold 0) \
   && \
 	$(PYTHON) -m impresso_cookbook.local_to_s3 \
 		--set-timestamp $(LANGIDENT_UPLOAD_IF_NEWER_OPTION) \
